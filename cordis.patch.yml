@@ -1,6 +1,9 @@
-# Ayla Cli bundle: register the packaged Ayla MCP server as a DSH MCP source.
-# The bundle row is intentionally small; the CLI and MCP server live at the
-# repository root so the same checkout can also be used as Ayla/Ayla-Cli.
+# Ayla Cli bundle: one row owns the MCP bridge, the inbound watcher, and the
+# settings page. The Python runtime ships inside this package (platform
+# subpackages carry the executable), so no external checkout is required.
+# Secrets live in ctx.credentials; this config holds paths and budgets only.
 - insert:
     - id: elysia-trickster-contraption
-      name: '@elysium/trickster-contraption'
+      name: '@trisetide/trickster-contraption'
+      config:
+        stateDir: !!js dshHomePath('trickster-contraption')

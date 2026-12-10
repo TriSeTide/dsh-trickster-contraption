@@ -1,31 +1,94 @@
 {
-  "name": "@elysium/trickster-contraption",
+  "name": "@trisetide/trickster-contraption",
   "version": "0.1.0",
   "description": "Ayla Cli: a DSH plugin, an MCP server, and an interactive command-line runtime for Ayla.",
   "type": "module",
   "main": "./lib/index.js",
+  "types": "./lib/index.d.ts",
   "exports": {
-    ".": "./lib/index.js",
-    "./cordis.patch.yml": "./cordis.patch.yml",
-    "./package.json": "./package.json"
+    ".": {
+      "types": "./lib/index.d.ts",
+      "default": "./lib/index.js"
+    },
+    "./client": {
+      "types": "./src/client/index.ts",
+      "default": "./lib/client.js"
+    },
+    "./src/*": "./src/*",
+    "./package.json": "./package.json",
+    "./cordis.patch.yml": "./cordis.patch.yml"
   },
   "files": [
-    "lib/index.js",
+    "lib/**/*.js",
+    "lib/**/*.d.ts",
+    "lib/**/*.map",
+    "src/client/**/*.ts",
+    "src/client/**/*.tsx",
+    "src/client/**/*.css",
     "cordis.patch.yml",
-    "ayla_cli/**",
+    "ayla_cli/**/*.py",
     "pyproject.toml",
-    "scripts/**",
-    "docs/**",
+    "scripts/install.ps1",
+    "scripts/install.sh",
+    "docs/**/*.md",
     "README.md"
   ],
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run --maxWorkers=1 --no-file-parallelism",
+    "build": "tsc -p tsconfig.build.json",
+    "bundle": "tsdown",
+    "test:py": "python -m pytest -q"
+  },
   "engines": {
-    "dsh": ">=0.2.2-rc.5 <0.3.0",
     "node": ">=24.9.0",
-    "python": ">=3.11"
+    "dsh": ">=0.2.2-rc.5 <0.3.0"
+  },
+  "optionalDependencies": {
+    "@trisetide/trickster-contraption-win32-x64": "0.1.0",
+    "@trisetide/trickster-contraption-darwin-arm64": "0.1.0",
+    "@trisetide/trickster-contraption-darwin-x64": "0.1.0",
+    "@trisetide/trickster-contraption-linux-x64": "0.1.0",
+    "@trisetide/trickster-contraption-linux-arm64": "0.1.0"
   },
   "peerDependencies": {
+    "@deepseek-ai/cordis": "^4.1.0",
+    "@deepseek-ai/schemastery": "^3.19.0",
     "@deepseek-ai/dsh": ">=0.2.2-rc.5 <0.3.0",
-    "@deepseek-ai/dsh-mcp-manager": ">=0.2.2-rc.5 <0.3.0"
+    "@deepseek-ai/dsh-attachment": ">=0.2.2-rc.5 <0.3.0",
+    "@deepseek-ai/dsh-client-connection": ">=0.2.2-rc.5 <0.3.0",
+    "@deepseek-ai/dsh-client-locale": ">=0.2.2-rc.5 <0.3.0",
+    "@deepseek-ai/dsh-client-ui-renderer": ">=0.2.2-rc.5 <0.3.0",
+    "@deepseek-ai/dsh-client-ui-settings": ">=0.2.2-rc.5 <0.3.0",
+    "@deepseek-ai/dsh-client-ui-slots": ">=0.2.2-rc.5 <0.3.0",
+    "@deepseek-ai/dsh-credentials": ">=0.2.2-rc.5 <0.3.0",
+    "@deepseek-ai/dsh-mcp-manager": ">=0.2.2-rc.5 <0.3.0",
+    "@deepseek-ai/dsh-session": ">=0.2.2-rc.5 <0.3.0",
+    "@deepseek-ai/dsh-tools": ">=0.2.2-rc.5 <0.3.0"
+  },
+  "devDependencies": {
+    "@deepseek-ai/cordis": "^4.1.0",
+    "@deepseek-ai/schemastery": "^3.19.0",
+    "@deepseek-ai/dsh": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-attachment": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-client-connection": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-client-locale": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-client-ui-renderer": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-client-ui-settings": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-client-ui-slots": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-credentials": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-mcp-manager": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-session": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-tools": "0.2.2-rc.5",
+    "@types/node": "^22.20.1",
+    "@types/react": "~18.3.1",
+    "@types/react-dom": "~18.3.0",
+    "lightningcss": "^1.33.0",
+    "react": "^18.2.0",
+    "react-dom": "^18.2.0",
+    "tsdown": "^0.22.2",
+    "typescript": "^6.0.3",
+    "vitest": "^4.1.11"
   },
   "publishConfig": {
     "access": "public"
@@ -37,6 +100,15 @@
   "homepage": "https://github.com/TriSeTide/dsh-trickster-contraption#readme",
   "license": "MIT",
   "dsh": {
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-connection",
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-settings",
+        "@deepseek-ai/dsh-client-ui-slots"
+      ]
+    },
     "bundle": {
       "patch": "./cordis.patch.yml"
     }

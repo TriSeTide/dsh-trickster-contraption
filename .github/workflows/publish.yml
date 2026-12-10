@@ -9,15 +9,61 @@ permissions:
   contents: read
 
 jobs:
+  build:
+    uses: ./.github/workflows/build-binaries.yml
+
   publish:
+    needs: build
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.28.5
       - uses: actions/setup-node@v4
         with:
           node-version: 24.9.0
           registry-url: https://registry.npmjs.org
-      - run: npm publish --access public --no-git-checks
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run typecheck
+      - run: pnpm test
+      - run: pnpm run build
+      - run: pnpm run bundle
+      - run: python -m pip install -e . pytest
+      - run: python -m pytest -q
+      - run: node scripts/sync-version.mjs --check
+
+      - name: Stage platform binaries
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: Copy binaries into platform packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          cp "artifacts/win32-x64/ayla.exe" "npm/win32-x64/bin/ayla.exe"
+          cp "artifacts/darwin-arm64/ayla" "npm/darwin-arm64/bin/ayla"
+          cp "artifacts/darwin-x64/ayla" "npm/darwin-x64/bin/ayla"
+          cp "artifacts/linux-x64/ayla" "npm/linux-x64/bin/ayla"
+          cp "artifacts/linux-arm64/ayla" "npm/linux-arm64/bin/ayla"
+          chmod +x npm/darwin-arm64/bin/ayla npm/darwin-x64/bin/ayla \
+                   npm/linux-x64/bin/ayla npm/linux-arm64/bin/ayla
+
+      - name: Publish platform packages first
+        shell: bash
+        run: |
+          set -euo pipefail
+          for platform in win32-x64 darwin-arm64 darwin-x64 linux-x64 linux-arm64; do
+            (cd "npm/$platform" && npm publish --access public --no-git-checks)
+          done
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
+      - name: Publish main package
+        run: npm publish --access public --no-git-checks
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}

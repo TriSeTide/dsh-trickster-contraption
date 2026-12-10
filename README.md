@@ -1,10 +1,10 @@
-# @elysium/trickster-contraption · 愚戏之匣——Ayla Cli
+# @trisetide/trickster-contraption · 愚戏之匣——Ayla Cli
 
 Ayla Cli 是 Ayla 的常驻交互式文本运行时，同时以三种形态提供同一套能力：
 
 | 形态 | 入口 | 用途 |
 |---|---|---|
-| **DSH 插件** | `@elysium/trickster-contraption` | 在 DSH 中挂载 Ayla CLI 的 MCP server，让模型直接调用 `ayla_exec` / `ayla_read` |
+| **DSH 插件** | `@trisetide/trickster-contraption` | 在 DSH 中挂载 Ayla CLI 的 MCP server，让模型直接调用 `ayla_exec` / `ayla_read` |
 | **MCP** | `ayla mcp` | stdio MCP server，可接入任意 MCP agent 或编辑器 |
 | **命令行** | `ayla` | 常驻交互式 REPL、`ayla exec` 一次性命令、`ayla login` 本地会话 |
 
@@ -12,13 +12,16 @@ Ayla Cli 是 Ayla 的常驻交互式文本运行时，同时以三种形态提�
 
 ## DSH 插件
 
-插件包是 `@elysium/trickster-contraption`，通过 `dsh.bundle.patch` 挂载。它会：
+插件包是 `@trisetide/trickster-contraption`，通过 `dsh.bundle.patch` 挂载。它会：
 
 - 找到本仓库根目录并启动 `python -m ayla_cli mcp`；
 - 通过宿主的 MCP manager 注册 serverName `ayla`；
 - 让模型看到 MCP 工具 `mcp__ayla__ayla_exec` 与 `mcp__ayla__ayla_read`。
 
-挂载前请先安装本仓库的 Python 依赖：
+**npm 安装即用，不需要 Python。** 平台子包（`@trisetide/trickster-contraption-<platform>-<arch>`）
+会按当前系统自动装上一个预编译的 `ayla` 可执行文件，插件直接启动它。
+
+只有从源码开发时才需要：
 
 ```powershell
 python -m pip install -e .
@@ -30,11 +33,11 @@ python -m pip install -e .
 ```json
 {
   "dependencies": {
-    "@elysium/trickster-contraption": "link:E:/Elysium-AyerElysia/Elysium/Elysium-Harness/trickster-contraption"
+    "@trisetide/trickster-contraption": "link:E:/Elysium-AyerElysia/Elysium/Elysium-Harness/trickster-contraption"
   },
   "dsh": {
     "profile": {
-      "bundles": ["@deepseek-ai/dsh-base", "@deepseek-ai/dsh-web-app", "@elysium/trickster-contraption"]
+      "bundles": ["@deepseek-ai/dsh-base", "@deepseek-ai/dsh-web-app", "@trisetide/trickster-contraption"]
     }
   }
 }
@@ -53,9 +56,8 @@ python -m ayla_cli mcp
 ```json
 {
   "type": "stdio",
-  "command": "python",
-  "args": ["-m", "ayla_cli", "mcp"],
-  "cwd": "<本仓库根目录>",
+  "command": "ayla",
+  "args": ["mcp"],
   "env": {
     "AYLA_BASE_URL": "https://<server>/api/v1",
     "AYLA_CONFIG_DIR": "<可选：隔离的配置目录>"
@@ -101,14 +103,21 @@ ayla
 
 ```text
 .
-├── package.json                 # DSH bundle 包
+├── package.json                 # DSH bundle 包（主包）
 ├── cordis.patch.yml             # 一条 bundle row
-├── lib/index.js                 # DSH -> Ayla MCP bridge
+├── src/                         # Host + Client 源码（TS）
+│   ├── index.ts / service.ts    # 插件入口与服务
+│   ├── binary.ts                # 可执行文件解析
+│   ├── mcp.ts / inbound.ts      # MCP 注册 / 入站事件
+│   └── client/                  # 设置页
+├── lib/                         # 构建产物（lib/index.js、lib/client.js）
+├── build/                       # tsdown client 预设
+├── npm/                         # 五个平台子包（各含 bin/ayla）
 ├── pyproject.toml               # pip 包 ayla-cli
 ├── ayla_cli/                    # Python CLI / MCP / 页面 / API 客户端
-├── scripts/                     # install.ps1 / install.sh / uninstall.*
-├── docs/                        # Ayla CLI 设计文档与原始 README
-└── tests/                       # pytest
+├── scripts/                     # install.* / build-binary.py / sync-version.mjs
+├── docs/                        # 包契约、发布契约、验收清单
+└── tests/                       # vitest + pytest
 ```
 
 ## 子模块拓扑

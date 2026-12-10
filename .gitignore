@@ -3,3 +3,10 @@
 *.egg-info/
 __pycache__/
 *.pyc
+
+node_modules/
+*.tsbuildinfo
+.vite/
+dist/
+build/pyinstaller/
+.pnpm-install.log
