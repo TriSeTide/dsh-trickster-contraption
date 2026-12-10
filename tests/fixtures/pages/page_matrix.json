@@ -1,0 +1,194 @@
+[
+  {
+    "web_route": "/login",
+    "page": "登录",
+    "cli": "login",
+    "builder": null
+  },
+  {
+    "web_route": "/register",
+    "page": "注册",
+    "cli": "register",
+    "builder": null
+  },
+  {
+    "web_route": "/",
+    "page": "重定向到 /group",
+    "cli": "h",
+    "builder": "home.build_home"
+  },
+  {
+    "web_route": "/group",
+    "page": "主页（最近群，空态）",
+    "cli": "h",
+    "builder": "home.build_home"
+  },
+  {
+    "web_route": "/home",
+    "page": "兼容入口 → /group",
+    "cli": "h",
+    "builder": "home.build_home"
+  },
+  {
+    "web_route": "/group/:id",
+    "page": "群容器（六 tab）",
+    "cli": "gr open <n>",
+    "builder": "group.build_group_scene"
+  },
+  {
+    "web_route": "/group/:id/chat",
+    "page": "群聊",
+    "cli": "gr open <n> chat",
+    "builder": "group.build_group_scene"
+  },
+  {
+    "web_route": "/group/:id/voice",
+    "page": "群语音",
+    "cli": "gr open <n> voice",
+    "builder": "group.build_group_scene"
+  },
+  {
+    "web_route": "/group/:id/live",
+    "page": "群直播",
+    "cli": "gr open <n> live",
+    "builder": "group.build_group_scene"
+  },
+  {
+    "web_route": "/group/:id/posts",
+    "page": "群帖子",
+    "cli": "gr open <n> posts",
+    "builder": "group.build_group_scene"
+  },
+  {
+    "web_route": "/group/:id/games",
+    "page": "群桌游",
+    "cli": "gr open <n> games",
+    "builder": "group.build_group_scene"
+  },
+  {
+    "web_route": "/group/:id/info",
+    "page": "群资料",
+    "cli": "gr open <n> info",
+    "builder": "group.build_group_scene"
+  },
+  {
+    "web_route": "/group/:id/posts/:postId",
+    "page": "群帖子详情",
+    "cli": "p open <n>",
+    "builder": "posts.build_post_detail"
+  },
+  {
+    "web_route": "/group/:id/voice/:voiceChannelId",
+    "page": "群语音房",
+    "cli": "gr open <n> voice / v open <n>",
+    "builder": "voice.build_voice_room"
+  },
+  {
+    "web_route": "/group/:id/live/:liveChannelId",
+    "page": "群直播房",
+    "cli": "gr open <n> live / l open <n>",
+    "builder": "live.build_live_room"
+  },
+  {
+    "web_route": "/voice",
+    "page": "语音大厅",
+    "cli": "v",
+    "builder": "voice.build_voice_hub"
+  },
+  {
+    "web_route": "/voice/:channelId",
+    "page": "语音房",
+    "cli": "v open <n>",
+    "builder": "voice.build_voice_room"
+  },
+  {
+    "web_route": "/live",
+    "page": "直播大厅",
+    "cli": "l",
+    "builder": "live.build_live_hub"
+  },
+  {
+    "web_route": "/live/start/:channelId",
+    "page": "开播控制台",
+    "cli": "l studio",
+    "builder": "live.build_live_studio"
+  },
+  {
+    "web_route": "/live/:channelId",
+    "page": "直播房",
+    "cli": "l open <n>",
+    "builder": "live.build_live_room"
+  },
+  {
+    "web_route": "/posts",
+    "page": "帖子流",
+    "cli": "p",
+    "builder": "posts.build_posts_hub"
+  },
+  {
+    "web_route": "/posts/mine",
+    "page": "我的帖子",
+    "cli": "p mine",
+    "builder": "posts.build_posts_hub"
+  },
+  {
+    "web_route": "/posts/:postId",
+    "page": "帖子详情",
+    "cli": "p open <n>",
+    "builder": "posts.build_post_detail"
+  },
+  {
+    "web_route": "/games",
+    "page": "桌游大厅",
+    "cli": "g",
+    "builder": "games.build_games_hub"
+  },
+  {
+    "web_route": "/games/:roomId",
+    "page": "桌游房",
+    "cli": "g open <n>",
+    "builder": "games.build_game_room"
+  },
+  {
+    "web_route": "/messages",
+    "page": "消息中心（私信/好友/认证）",
+    "cli": "m",
+    "builder": "messages.build_messages"
+  },
+  {
+    "web_route": "/search",
+    "page": "搜索（全部/用户/群聊/帖子/直播/语音/桌游）",
+    "cli": "s <q>",
+    "builder": "search.build_search"
+  },
+  {
+    "web_route": "/profile",
+    "page": "我的主页",
+    "cli": "me",
+    "builder": "profile.build_profile"
+  },
+  {
+    "web_route": "/user/:userId",
+    "page": "他人主页",
+    "cli": "user <id>",
+    "builder": "profile.build_user_profile"
+  },
+  {
+    "web_route": "/user/:userId/posts",
+    "page": "他人帖子",
+    "cli": "p user <id>",
+    "builder": "profile.build_user_profile"
+  },
+  {
+    "web_route": "/favorites",
+    "page": "收藏（全部/消息/帖子/直播/语音/桌游）",
+    "cli": "fav",
+    "builder": "favorites.build_favorites"
+  },
+  {
+    "web_route": "/chat/:conversationId",
+    "page": "私聊",
+    "cli": "chats open <n>",
+    "builder": "chat.build_private_chat"
+  }
+]

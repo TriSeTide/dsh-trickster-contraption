@@ -1,0 +1,1360 @@
+{
+  "me": {
+    "id": "u1",
+    "username": "ayla",
+    "nickname": "爱莉",
+    "avatar": "",
+    "signature": "愿星光与你同行",
+    "status": "auto",
+    "online": true,
+    "display_status": "在线",
+    "date_joined": "2026-01-01T00:00:00+08:00",
+    "is_in_voice": false,
+    "voice_room_id": null,
+    "is_live": false,
+    "live_room_id": null,
+    "show_content": true
+  },
+  "aster": {
+    "id": "u2",
+    "username": "aster",
+    "nickname": "Aster",
+    "avatar": "",
+    "signature": "夜航",
+    "status": "auto",
+    "online": true,
+    "display_status": "在线",
+    "date_joined": "2026-02-01T00:00:00+08:00",
+    "is_in_voice": false,
+    "is_live": false,
+    "show_content": true
+  },
+  "lu": {
+    "id": "u3",
+    "username": "xiaolu",
+    "nickname": "小鹿",
+    "avatar": "",
+    "signature": "hi",
+    "status": "away",
+    "online": false,
+    "display_status": "离开",
+    "date_joined": "2026-03-01T00:00:00+08:00",
+    "is_in_voice": false,
+    "is_live": false,
+    "show_content": true
+  },
+  "badges": {
+    "private_unread": 3,
+    "group_unread": 17,
+    "mention_unread": 2,
+    "post_unread": 5,
+    "friend_requests": 1,
+    "group_invites": 1,
+    "join_requests_pending": 2,
+    "requests": 4,
+    "connection": "online",
+    "clock": "14:22:03"
+  },
+  "groups": [
+    {
+      "id": "g1",
+      "type": "group",
+      "title": "星海旅团",
+      "avatar": "",
+      "unread_count": 3,
+      "mention_unread_count": 1,
+      "is_pinned": true,
+      "post_unread_count": 7,
+      "member_count": 12,
+      "is_member": true,
+      "last_message": {
+        "preview": "晚上好",
+        "sender_name": "Aster",
+        "created_at": "2026-12-04T14:20:00+08:00"
+      }
+    },
+    {
+      "id": "g2",
+      "type": "group",
+      "title": "猫猫教",
+      "avatar": "",
+      "unread_count": 0,
+      "mention_unread_count": 0,
+      "is_pinned": false,
+      "post_unread_count": 0,
+      "member_count": 8,
+      "is_member": true,
+      "last_message": {
+        "preview": "喵",
+        "sender_name": "小鹿",
+        "created_at": "2026-12-04T13:02:00+08:00"
+      }
+    },
+    {
+      "id": "g3",
+      "type": "group",
+      "title": "夜航船",
+      "avatar": "",
+      "unread_count": 5,
+      "mention_unread_count": 0,
+      "is_pinned": false,
+      "post_unread_count": 2,
+      "member_count": 20,
+      "is_member": true,
+      "last_message": {
+        "preview": "开船了",
+        "sender_name": "Aster",
+        "created_at": "2026-12-04T11:45:00+08:00"
+      }
+    }
+  ],
+  "group_detail": {
+    "id": "g1",
+    "type": "group",
+    "title": "星海旅团",
+    "avatar": "",
+    "unread_count": 3,
+    "mention_unread_count": 1,
+    "member_count": 12,
+    "is_member": true,
+    "is_pinned": true,
+    "announcement": "本周主题：星海夜航",
+    "subgroups": [
+      {
+        "id": "sg-default",
+        "name": "默认组",
+        "unread_count": 0,
+        "is_default": true
+      },
+      {
+        "id": "sg-night",
+        "name": "夜航",
+        "unread_count": 2,
+        "is_default": false
+      }
+    ],
+    "members": [
+      {
+        "id": 1,
+        "user": {
+          "id": "u2",
+          "username": "aster",
+          "nickname": "Aster",
+          "avatar": "",
+          "signature": "夜航",
+          "status": "auto",
+          "online": true,
+          "display_status": "在线",
+          "date_joined": "2026-02-01T00:00:00+08:00",
+          "is_in_voice": false,
+          "is_live": false,
+          "show_content": true
+        },
+        "role": "owner",
+        "joined_at": "2026-01-05T00:00:00+08:00"
+      },
+      {
+        "id": 2,
+        "user": {
+          "id": "u3",
+          "username": "xiaolu",
+          "nickname": "小鹿",
+          "avatar": "",
+          "signature": "hi",
+          "status": "away",
+          "online": false,
+          "display_status": "离开",
+          "date_joined": "2026-03-01T00:00:00+08:00",
+          "is_in_voice": false,
+          "is_live": false,
+          "show_content": true
+        },
+        "role": "member",
+        "joined_at": "2026-01-06T00:00:00+08:00"
+      }
+    ],
+    "settings": {
+      "mute_all": false,
+      "join_policy": "public"
+    }
+  },
+  "chat_messages": [
+    {
+      "id": "m1",
+      "seq": 1,
+      "sender": {
+        "id": "u2",
+        "username": "aster",
+        "nickname": "Aster",
+        "avatar": "",
+        "signature": "夜航",
+        "status": "auto",
+        "online": true,
+        "display_status": "在线",
+        "date_joined": "2026-02-01T00:00:00+08:00",
+        "is_in_voice": false,
+        "is_live": false,
+        "show_content": true
+      },
+      "sender_id": "u2",
+      "type": "text",
+      "content": "晚上好",
+      "status": "sent",
+      "created_at": "2026-12-04T14:18:00+08:00",
+      "segments": null,
+      "reply_to": null
+    },
+    {
+      "id": "m2",
+      "seq": 2,
+      "sender": {
+        "id": "u3",
+        "username": "xiaolu",
+        "nickname": "小鹿",
+        "avatar": "",
+        "signature": "hi",
+        "status": "away",
+        "online": false,
+        "display_status": "离开",
+        "date_joined": "2026-03-01T00:00:00+08:00",
+        "is_in_voice": false,
+        "is_live": false,
+        "show_content": true
+      },
+      "sender_id": "u3",
+      "type": "mixed",
+      "content": "",
+      "segments": [
+        {
+          "type": "text",
+          "text": "看图"
+        },
+        {
+          "type": "image",
+          "media": {
+            "media_id": "md1",
+            "status": "ready",
+            "mime_type": "image/jpeg"
+          }
+        }
+      ],
+      "status": "sent",
+      "created_at": "2026-12-04T14:19:00+08:00",
+      "reply_to": null
+    },
+    {
+      "id": "m3",
+      "seq": 3,
+      "sender": {
+        "id": "u2",
+        "username": "aster",
+        "nickname": "Aster",
+        "avatar": "",
+        "signature": "夜航",
+        "status": "auto",
+        "online": true,
+        "display_status": "在线",
+        "date_joined": "2026-02-01T00:00:00+08:00",
+        "is_in_voice": false,
+        "is_live": false,
+        "show_content": true
+      },
+      "sender_id": "u2",
+      "type": "poke",
+      "content": "u1",
+      "status": "sent",
+      "created_at": "2026-12-04T14:19:30+08:00",
+      "segments": null,
+      "reply_to": null
+    },
+    {
+      "id": "m4",
+      "seq": 4,
+      "sender": {
+        "id": "u2",
+        "username": "aster",
+        "nickname": "Aster",
+        "avatar": "",
+        "signature": "夜航",
+        "status": "auto",
+        "online": true,
+        "display_status": "在线",
+        "date_joined": "2026-02-01T00:00:00+08:00",
+        "is_in_voice": false,
+        "is_live": false,
+        "show_content": true
+      },
+      "sender_id": "u2",
+      "type": "text",
+      "content": "旧消息",
+      "status": "recalled",
+      "created_at": "2026-12-04T14:10:00+08:00",
+      "segments": null,
+      "reply_to": null
+    }
+  ],
+  "messages": {
+    "private_conversations": [
+      {
+        "id": "c1",
+        "type": "private",
+        "title": "小鹿",
+        "unread_count": 2,
+        "is_pinned": false,
+        "peer": {
+          "id": "u3",
+          "username": "xiaolu",
+          "nickname": "小鹿",
+          "avatar": "",
+          "signature": "hi",
+          "status": "away",
+          "online": false,
+          "display_status": "离开",
+          "date_joined": "2026-03-01T00:00:00+08:00",
+          "is_in_voice": false,
+          "is_live": false,
+          "show_content": true
+        },
+        "last_message": {
+          "preview": "在吗",
+          "sender_name": "小鹿",
+          "created_at": "2026-12-04T14:21:00+08:00"
+        }
+      },
+      {
+        "id": "c2",
+        "type": "private",
+        "title": "Aster",
+        "unread_count": 0,
+        "is_pinned": true,
+        "peer": {
+          "id": "u2",
+          "username": "aster",
+          "nickname": "Aster",
+          "avatar": "",
+          "signature": "夜航",
+          "status": "auto",
+          "online": true,
+          "display_status": "在线",
+          "date_joined": "2026-02-01T00:00:00+08:00",
+          "is_in_voice": false,
+          "is_live": false,
+          "show_content": true
+        },
+        "last_message": {
+          "preview": "好的",
+          "sender_name": "Aster",
+          "created_at": "2026-12-04T12:00:00+08:00"
+        }
+      }
+    ],
+    "friends": [
+      {
+        "id": 1,
+        "user": {
+          "id": "u2",
+          "username": "aster",
+          "nickname": "Aster",
+          "avatar": "",
+          "signature": "夜航",
+          "status": "auto",
+          "online": true,
+          "display_status": "在线",
+          "date_joined": "2026-02-01T00:00:00+08:00",
+          "is_in_voice": false,
+          "is_live": false,
+          "show_content": true
+        },
+        "created_at": "2026-02-02T00:00:00+08:00"
+      }
+    ],
+    "friend_requests": [
+      {
+        "id": 2,
+        "from_user": {
+          "id": "u3",
+          "username": "xiaolu",
+          "nickname": "小鹿",
+          "avatar": "",
+          "signature": "hi",
+          "status": "away",
+          "online": false,
+          "display_status": "离开",
+          "date_joined": "2026-03-01T00:00:00+08:00",
+          "is_in_voice": false,
+          "is_live": false,
+          "show_content": true
+        },
+        "to_user": {
+          "id": "u1",
+          "username": "ayla",
+          "nickname": "爱莉",
+          "avatar": "",
+          "signature": "愿星光与你同行",
+          "status": "auto",
+          "online": true,
+          "display_status": "在线",
+          "date_joined": "2026-01-01T00:00:00+08:00",
+          "is_in_voice": false,
+          "voice_room_id": null,
+          "is_live": false,
+          "live_room_id": null,
+          "show_content": true
+        },
+        "message": "加个好友",
+        "status": "pending",
+        "created_at": "2026-12-03T09:00:00+08:00"
+      }
+    ]
+  },
+  "voice": {
+    "rooms": [
+      {
+        "id": "vc1",
+        "name": "深夜电台",
+        "room_name": "voice-vc1",
+        "owner_id": "u2",
+        "owner_nickname": "Aster",
+        "member_count": 5,
+        "visibility": "public",
+        "group": null,
+        "group_name": null,
+        "mine": false,
+        "created_at": "2026-12-01T20:00:00+08:00",
+        "last_occupied_at": "2026-12-04T14:00:00+08:00"
+      },
+      {
+        "id": "vc2",
+        "name": "无人区",
+        "room_name": "voice-vc2",
+        "owner_id": "u3",
+        "owner_nickname": "小鹿",
+        "member_count": 0,
+        "visibility": "friends",
+        "group": null,
+        "group_name": null,
+        "mine": false,
+        "created_at": "2026-12-02T20:00:00+08:00",
+        "last_vacant_at": "2026-12-04T10:00:00+08:00"
+      }
+    ],
+    "room": {
+      "id": "vc1",
+      "name": "深夜电台",
+      "room_name": "voice-vc1",
+      "owner_id": "u2",
+      "owner_nickname": "Aster",
+      "member_count": 5,
+      "visibility": "public",
+      "group": null,
+      "group_name": null,
+      "mine": true,
+      "created_at": "2026-12-01T20:00:00+08:00",
+      "last_occupied_at": "2026-12-04T14:00:00+08:00"
+    },
+    "members": [
+      {
+        "id": 1,
+        "user_id": "u2",
+        "joined_at": "2026-12-04T13:00:00+08:00",
+        "last_seen_at": "2026-12-04T14:20:00+08:00"
+      },
+      {
+        "id": 2,
+        "user_id": "u3",
+        "joined_at": "2026-12-04T13:30:00+08:00",
+        "last_seen_at": "2026-12-04T14:21:00+08:00"
+      }
+    ],
+    "messages": [
+      {
+        "id": "vm1",
+        "channel_id": "vc1",
+        "sender": {
+          "user_id": "u2",
+          "nickname": "Aster",
+          "avatar": ""
+        },
+        "content": "今晚聊星海",
+        "media_id": null,
+        "media": null,
+        "created_at": "2026-12-04T14:05:00+08:00"
+      }
+    ]
+  },
+  "live": {
+    "rooms": [
+      {
+        "id": 1,
+        "title": "星海夜航直播",
+        "description": "一起看星星",
+        "cover": "",
+        "status": "live",
+        "owner_id": "u2",
+        "owner_nickname": "Aster",
+        "is_owner": false,
+        "visibility": "public",
+        "group": null,
+        "group_name": null,
+        "stream_key": null,
+        "rtmp_url": null,
+        "viewer_count": 12,
+        "hls_url": "https://cdn.invalid/hls/1.m3u8",
+        "flv_url": "https://cdn.invalid/flv/1.flv",
+        "started_at": "2026-12-04T13:00:00+08:00",
+        "ended_at": null,
+        "created_at": "2026-12-04T12:00:00+08:00"
+      },
+      {
+        "id": 2,
+        "title": "空房间",
+        "description": "",
+        "cover": "",
+        "status": "idle",
+        "owner_id": "u3",
+        "owner_nickname": "小鹿",
+        "is_owner": false,
+        "visibility": "friends",
+        "group": null,
+        "group_name": null,
+        "stream_key": null,
+        "rtmp_url": null,
+        "viewer_count": 0,
+        "hls_url": "https://cdn.invalid/hls/2.m3u8",
+        "flv_url": "https://cdn.invalid/flv/2.flv",
+        "started_at": null,
+        "ended_at": null,
+        "created_at": "2026-12-03T12:00:00+08:00"
+      }
+    ],
+    "room": {
+      "id": 1,
+      "title": "星海夜航直播",
+      "description": "一起看星星",
+      "cover": "",
+      "status": "live",
+      "owner_id": "u2",
+      "owner_nickname": "Aster",
+      "is_owner": true,
+      "visibility": "public",
+      "group": null,
+      "group_name": null,
+      "stream_key": "sk_should_not_leak_123",
+      "rtmp_url": "rtmp://secret.invalid/live/sk",
+      "viewer_count": 12,
+      "hls_url": "https://cdn.invalid/hls/1.m3u8",
+      "flv_url": "https://cdn.invalid/flv/1.flv",
+      "started_at": "2026-12-04T13:00:00+08:00",
+      "ended_at": null,
+      "created_at": "2026-12-04T12:00:00+08:00"
+    },
+    "status": {
+      "status": "live",
+      "source": "srs",
+      "detail": null,
+      "optimistic": "live"
+    },
+    "viewers": {
+      "channel_id": 1,
+      "count": 12,
+      "has_more": false,
+      "viewers": [
+        {
+          "user_id": "u3",
+          "nickname": "小鹿",
+          "avatar": ""
+        }
+      ]
+    },
+    "danmaku": [
+      {
+        "id": "d1",
+        "sender": {
+          "user_id": "u2",
+          "nickname": "Aster",
+          "avatar": ""
+        },
+        "content": "来了来了",
+        "media_id": null,
+        "media": null,
+        "created_at": "2026-12-04T14:01:00+08:00"
+      }
+    ]
+  },
+  "games": {
+    "rooms": [
+      {
+        "id": 1,
+        "name": "星海狼人杀",
+        "owner": {
+          "id": "u2",
+          "username": "aster",
+          "nickname": "Aster",
+          "avatar": "",
+          "signature": "夜航",
+          "status": "auto",
+          "online": true,
+          "display_status": "在线",
+          "date_joined": "2026-02-01T00:00:00+08:00",
+          "is_in_voice": false,
+          "is_live": false,
+          "show_content": true
+        },
+        "owner_id": "u2",
+        "visibility": "public",
+        "group": null,
+        "group_name": null,
+        "game_type": "boardgame",
+        "status": "waiting",
+        "members": [
+          {
+            "id": 1,
+            "user": {
+              "id": "u2",
+              "username": "aster",
+              "nickname": "Aster",
+              "avatar": "",
+              "signature": "夜航",
+              "status": "auto",
+              "online": true,
+              "display_status": "在线",
+              "date_joined": "2026-02-01T00:00:00+08:00",
+              "is_in_voice": false,
+              "is_live": false,
+              "show_content": true
+            },
+            "user_id": "u2",
+            "seat": 1,
+            "joined_at": "2026-12-04T13:00:00+08:00"
+          }
+        ],
+        "member_count": 1,
+        "is_owner": false,
+        "is_member": false,
+        "created_at": "2026-12-04T12:30:00+08:00"
+      },
+      {
+        "id": 2,
+        "name": "夜航棋局",
+        "owner": {
+          "id": "u3",
+          "username": "xiaolu",
+          "nickname": "小鹿",
+          "avatar": "",
+          "signature": "hi",
+          "status": "away",
+          "online": false,
+          "display_status": "离开",
+          "date_joined": "2026-03-01T00:00:00+08:00",
+          "is_in_voice": false,
+          "is_live": false,
+          "show_content": true
+        },
+        "owner_id": "u3",
+        "visibility": "friends",
+        "group": null,
+        "group_name": null,
+        "game_type": "boardgame",
+        "status": "playing",
+        "members": [],
+        "member_count": 2,
+        "is_owner": false,
+        "is_member": true,
+        "created_at": "2026-12-03T18:00:00+08:00"
+      }
+    ],
+    "room": {
+      "id": 1,
+      "name": "星海狼人杀",
+      "owner": {
+        "id": "u2",
+        "username": "aster",
+        "nickname": "Aster",
+        "avatar": "",
+        "signature": "夜航",
+        "status": "auto",
+        "online": true,
+        "display_status": "在线",
+        "date_joined": "2026-02-01T00:00:00+08:00",
+        "is_in_voice": false,
+        "is_live": false,
+        "show_content": true
+      },
+      "owner_id": "u2",
+      "visibility": "public",
+      "group": null,
+      "group_name": null,
+      "game_type": "boardgame",
+      "status": "waiting",
+      "members": [
+        {
+          "id": 1,
+          "user": {
+            "id": "u2",
+            "username": "aster",
+            "nickname": "Aster",
+            "avatar": "",
+            "signature": "夜航",
+            "status": "auto",
+            "online": true,
+            "display_status": "在线",
+            "date_joined": "2026-02-01T00:00:00+08:00",
+            "is_in_voice": false,
+            "is_live": false,
+            "show_content": true
+          },
+          "user_id": "u2",
+          "seat": 1,
+          "joined_at": "2026-12-04T13:00:00+08:00"
+        },
+        {
+          "id": 2,
+          "user": {
+            "id": "u3",
+            "username": "xiaolu",
+            "nickname": "小鹿",
+            "avatar": "",
+            "signature": "hi",
+            "status": "away",
+            "online": false,
+            "display_status": "离开",
+            "date_joined": "2026-03-01T00:00:00+08:00",
+            "is_in_voice": false,
+            "is_live": false,
+            "show_content": true
+          },
+          "user_id": "u3",
+          "seat": 2,
+          "joined_at": "2026-12-04T13:05:00+08:00"
+        }
+      ],
+      "member_count": 2,
+      "is_owner": false,
+      "is_member": true,
+      "created_at": "2026-12-04T12:30:00+08:00"
+    },
+    "members": [
+      {
+        "id": 1,
+        "user": {
+          "id": "u2",
+          "username": "aster",
+          "nickname": "Aster",
+          "avatar": "",
+          "signature": "夜航",
+          "status": "auto",
+          "online": true,
+          "display_status": "在线",
+          "date_joined": "2026-02-01T00:00:00+08:00",
+          "is_in_voice": false,
+          "is_live": false,
+          "show_content": true
+        },
+        "user_id": "u2",
+        "seat": 1,
+        "joined_at": "2026-12-04T13:00:00+08:00"
+      },
+      {
+        "id": 2,
+        "user": {
+          "id": "u3",
+          "username": "xiaolu",
+          "nickname": "小鹿",
+          "avatar": "",
+          "signature": "hi",
+          "status": "away",
+          "online": false,
+          "display_status": "离开",
+          "date_joined": "2026-03-01T00:00:00+08:00",
+          "is_in_voice": false,
+          "is_live": false,
+          "show_content": true
+        },
+        "user_id": "u3",
+        "seat": 2,
+        "joined_at": "2026-12-04T13:05:00+08:00"
+      }
+    ]
+  },
+  "posts": {
+    "posts": [
+      {
+        "id": 1,
+        "author": {
+          "id": "u2",
+          "username": "aster",
+          "nickname": "Aster",
+          "avatar": "",
+          "signature": "夜航",
+          "status": "auto",
+          "online": true,
+          "display_status": "在线",
+          "date_joined": "2026-02-01T00:00:00+08:00",
+          "is_in_voice": false,
+          "is_live": false,
+          "show_content": true
+        },
+        "author_id": "u2",
+        "title": "星海杂记",
+        "body": "今晚的星海特别亮。",
+        "visibility": "public",
+        "group": null,
+        "group_name": null,
+        "images": [],
+        "comment_count": 2,
+        "is_author": false,
+        "view_count": 34,
+        "is_viewed": false,
+        "created_at": "2026-12-04T10:00:00+08:00",
+        "updated_at": "2026-12-04T10:00:00+08:00"
+      },
+      {
+        "id": 2,
+        "author": {
+          "id": "u3",
+          "username": "xiaolu",
+          "nickname": "小鹿",
+          "avatar": "",
+          "signature": "hi",
+          "status": "away",
+          "online": false,
+          "display_status": "离开",
+          "date_joined": "2026-03-01T00:00:00+08:00",
+          "is_in_voice": false,
+          "is_live": false,
+          "show_content": true
+        },
+        "author_id": "u3",
+        "title": "猫猫日常",
+        "body": "今天也很乖。",
+        "visibility": "friends",
+        "group": null,
+        "group_name": null,
+        "images": [],
+        "comment_count": 0,
+        "is_author": false,
+        "view_count": 8,
+        "is_viewed": true,
+        "created_at": "2026-12-03T09:00:00+08:00",
+        "updated_at": "2026-12-03T09:00:00+08:00"
+      }
+    ],
+    "post": {
+      "id": 1,
+      "author": {
+        "id": "u2",
+        "username": "aster",
+        "nickname": "Aster",
+        "avatar": "",
+        "signature": "夜航",
+        "status": "auto",
+        "online": true,
+        "display_status": "在线",
+        "date_joined": "2026-02-01T00:00:00+08:00",
+        "is_in_voice": false,
+        "is_live": false,
+        "show_content": true
+      },
+      "author_id": "u2",
+      "title": "星海杂记",
+      "body": "今晚的星海特别亮，像一条会发光的河。\n想把它记下来。",
+      "visibility": "public",
+      "group": null,
+      "group_name": null,
+      "images": [
+        {
+          "id": 1,
+          "media": {
+            "media_id": "mdpost",
+            "status": "ready",
+            "mime_type": "image/jpeg"
+          },
+          "order": 0
+        }
+      ],
+      "comment_count": 2,
+      "is_author": false,
+      "view_count": 34,
+      "is_viewed": false,
+      "created_at": "2026-12-04T10:00:00+08:00",
+      "updated_at": "2026-12-04T10:00:00+08:00"
+    },
+    "comments": [
+      {
+        "id": 1,
+        "post_id": "1",
+        "author": {
+          "id": "u3",
+          "username": "xiaolu",
+          "nickname": "小鹿",
+          "avatar": "",
+          "signature": "hi",
+          "status": "away",
+          "online": false,
+          "display_status": "离开",
+          "date_joined": "2026-03-01T00:00:00+08:00",
+          "is_in_voice": false,
+          "is_live": false,
+          "show_content": true
+        },
+        "author_id": "u3",
+        "body": "好美",
+        "media_id": null,
+        "media": null,
+        "images": [],
+        "reply_to": null,
+        "is_author": false,
+        "created_at": "2026-12-04T10:05:00+08:00"
+      },
+      {
+        "id": 2,
+        "post_id": "1",
+        "author": {
+          "id": "u2",
+          "username": "aster",
+          "nickname": "Aster",
+          "avatar": "",
+          "signature": "夜航",
+          "status": "auto",
+          "online": true,
+          "display_status": "在线",
+          "date_joined": "2026-02-01T00:00:00+08:00",
+          "is_in_voice": false,
+          "is_live": false,
+          "show_content": true
+        },
+        "author_id": "u2",
+        "body": "同感",
+        "media_id": null,
+        "media": null,
+        "images": [],
+        "reply_to": "1",
+        "is_author": true,
+        "created_at": "2026-12-04T10:06:00+08:00"
+      }
+    ]
+  },
+  "search": {
+    "results": {
+      "users": {
+        "items": [
+          {
+            "id": "u2",
+            "username": "aster",
+            "nickname": "Aster",
+            "avatar": "",
+            "signature": "夜航",
+            "status": "auto",
+            "online": true,
+            "display_status": "在线",
+            "date_joined": "2026-02-01T00:00:00+08:00",
+            "is_in_voice": false,
+            "is_live": false,
+            "show_content": true
+          },
+          {
+            "id": "u3",
+            "username": "xiaolu",
+            "nickname": "小鹿",
+            "avatar": "",
+            "signature": "hi",
+            "status": "away",
+            "online": false,
+            "display_status": "离开",
+            "date_joined": "2026-03-01T00:00:00+08:00",
+            "is_in_voice": false,
+            "is_live": false,
+            "show_content": true
+          }
+        ],
+        "total": 2
+      },
+      "groups": {
+        "items": [
+          {
+            "id": "g1",
+            "type": "group",
+            "title": "星海旅团",
+            "avatar": "",
+            "member_count": 12,
+            "join_policy": "public",
+            "created_at": "2026-01-01T00:00:00+08:00"
+          }
+        ],
+        "total": 1
+      },
+      "posts": {
+        "items": [
+          {
+            "id": 1,
+            "author": {
+              "id": "u2",
+              "username": "aster",
+              "nickname": "Aster",
+              "avatar": "",
+              "signature": "夜航",
+              "status": "auto",
+              "online": true,
+              "display_status": "在线",
+              "date_joined": "2026-02-01T00:00:00+08:00",
+              "is_in_voice": false,
+              "is_live": false,
+              "show_content": true
+            },
+            "author_id": "u2",
+            "title": "星海杂记",
+            "body": "今晚的星海特别亮。",
+            "visibility": "public",
+            "group": null,
+            "group_name": null,
+            "images": [],
+            "comment_count": 2,
+            "is_author": false,
+            "view_count": 34,
+            "is_viewed": false,
+            "created_at": "2026-12-04T10:00:00+08:00",
+            "updated_at": "2026-12-04T10:00:00+08:00"
+          }
+        ],
+        "total": 1
+      },
+      "lives": {
+        "items": [
+          {
+            "id": 1,
+            "title": "星海夜航直播",
+            "description": "一起看星星",
+            "cover": "",
+            "status": "live",
+            "owner_id": "u2",
+            "owner_nickname": "Aster",
+            "is_owner": false,
+            "visibility": "public",
+            "group": null,
+            "group_name": null,
+            "stream_key": null,
+            "rtmp_url": null,
+            "viewer_count": 12,
+            "hls_url": "https://cdn.invalid/hls/1.m3u8",
+            "flv_url": "https://cdn.invalid/flv/1.flv",
+            "started_at": "2026-12-04T13:00:00+08:00",
+            "ended_at": null,
+            "created_at": "2026-12-04T12:00:00+08:00"
+          }
+        ],
+        "total": 1
+      },
+      "games": {
+        "items": [
+          {
+            "id": 1,
+            "name": "星海狼人杀",
+            "owner": {
+              "id": "u2",
+              "username": "aster",
+              "nickname": "Aster",
+              "avatar": "",
+              "signature": "夜航",
+              "status": "auto",
+              "online": true,
+              "display_status": "在线",
+              "date_joined": "2026-02-01T00:00:00+08:00",
+              "is_in_voice": false,
+              "is_live": false,
+              "show_content": true
+            },
+            "owner_id": "u2",
+            "visibility": "public",
+            "group": null,
+            "group_name": null,
+            "game_type": "boardgame",
+            "status": "waiting",
+            "members": [
+              {
+                "id": 1,
+                "user": {
+                  "id": "u2",
+                  "username": "aster",
+                  "nickname": "Aster",
+                  "avatar": "",
+                  "signature": "夜航",
+                  "status": "auto",
+                  "online": true,
+                  "display_status": "在线",
+                  "date_joined": "2026-02-01T00:00:00+08:00",
+                  "is_in_voice": false,
+                  "is_live": false,
+                  "show_content": true
+                },
+                "user_id": "u2",
+                "seat": 1,
+                "joined_at": "2026-12-04T13:00:00+08:00"
+              }
+            ],
+            "member_count": 1,
+            "is_owner": false,
+            "is_member": false,
+            "created_at": "2026-12-04T12:30:00+08:00"
+          }
+        ],
+        "total": 1
+      },
+      "voices": {
+        "items": [
+          {
+            "id": "vc1",
+            "name": "深夜电台",
+            "room_name": "voice-vc1",
+            "owner_id": "u2",
+            "owner_nickname": "Aster",
+            "member_count": 5,
+            "visibility": "public",
+            "group": null,
+            "group_name": null,
+            "mine": false,
+            "created_at": "2026-12-01T20:00:00+08:00",
+            "last_occupied_at": "2026-12-04T14:00:00+08:00"
+          }
+        ],
+        "total": 1
+      }
+    },
+    "history": [
+      "星海",
+      "Aster",
+      "夜航"
+    ]
+  },
+  "profile": {
+    "me": {
+      "id": "u1",
+      "username": "ayla",
+      "nickname": "爱莉",
+      "avatar": "",
+      "signature": "愿星光与你同行",
+      "status": "auto",
+      "online": true,
+      "display_status": "在线",
+      "date_joined": "2026-01-01T00:00:00+08:00",
+      "is_in_voice": false,
+      "voice_room_id": null,
+      "is_live": false,
+      "live_room_id": null,
+      "show_content": true
+    },
+    "other": {
+      "id": "u2",
+      "username": "aster",
+      "nickname": "Aster",
+      "avatar": "",
+      "signature": "夜航",
+      "status": "auto",
+      "online": true,
+      "display_status": "在线",
+      "date_joined": "2026-02-01T00:00:00+08:00",
+      "is_in_voice": false,
+      "is_live": false,
+      "show_content": true,
+      "relation": "friend"
+    },
+    "relationship": "friend",
+    "content": {
+      "posts": [
+        {
+          "id": 1,
+          "author": {
+            "id": "u2",
+            "username": "aster",
+            "nickname": "Aster",
+            "avatar": "",
+            "signature": "夜航",
+            "status": "auto",
+            "online": true,
+            "display_status": "在线",
+            "date_joined": "2026-02-01T00:00:00+08:00",
+            "is_in_voice": false,
+            "is_live": false,
+            "show_content": true
+          },
+          "author_id": "u2",
+          "title": "星海杂记",
+          "body": "今晚的星海特别亮。",
+          "visibility": "public",
+          "group": null,
+          "group_name": null,
+          "images": [],
+          "comment_count": 2,
+          "is_author": false,
+          "view_count": 34,
+          "is_viewed": false,
+          "created_at": "2026-12-04T10:00:00+08:00",
+          "updated_at": "2026-12-04T10:00:00+08:00"
+        },
+        {
+          "id": 2,
+          "author": {
+            "id": "u3",
+            "username": "xiaolu",
+            "nickname": "小鹿",
+            "avatar": "",
+            "signature": "hi",
+            "status": "away",
+            "online": false,
+            "display_status": "离开",
+            "date_joined": "2026-03-01T00:00:00+08:00",
+            "is_in_voice": false,
+            "is_live": false,
+            "show_content": true
+          },
+          "author_id": "u3",
+          "title": "猫猫日常",
+          "body": "今天也很乖。",
+          "visibility": "friends",
+          "group": null,
+          "group_name": null,
+          "images": [],
+          "comment_count": 0,
+          "is_author": false,
+          "view_count": 8,
+          "is_viewed": true,
+          "created_at": "2026-12-03T09:00:00+08:00",
+          "updated_at": "2026-12-03T09:00:00+08:00"
+        }
+      ],
+      "live": null,
+      "voice": null
+    },
+    "user_posts": [
+      {
+        "id": 1,
+        "author": {
+          "id": "u2",
+          "username": "aster",
+          "nickname": "Aster",
+          "avatar": "",
+          "signature": "夜航",
+          "status": "auto",
+          "online": true,
+          "display_status": "在线",
+          "date_joined": "2026-02-01T00:00:00+08:00",
+          "is_in_voice": false,
+          "is_live": false,
+          "show_content": true
+        },
+        "author_id": "u2",
+        "title": "星海杂记",
+        "body": "今晚的星海特别亮。",
+        "visibility": "public",
+        "group": null,
+        "group_name": null,
+        "images": [],
+        "comment_count": 2,
+        "is_author": false,
+        "view_count": 34,
+        "is_viewed": false,
+        "created_at": "2026-12-04T10:00:00+08:00",
+        "updated_at": "2026-12-04T10:00:00+08:00"
+      },
+      {
+        "id": 2,
+        "author": {
+          "id": "u3",
+          "username": "xiaolu",
+          "nickname": "小鹿",
+          "avatar": "",
+          "signature": "hi",
+          "status": "away",
+          "online": false,
+          "display_status": "离开",
+          "date_joined": "2026-03-01T00:00:00+08:00",
+          "is_in_voice": false,
+          "is_live": false,
+          "show_content": true
+        },
+        "author_id": "u3",
+        "title": "猫猫日常",
+        "body": "今天也很乖。",
+        "visibility": "friends",
+        "group": null,
+        "group_name": null,
+        "images": [],
+        "comment_count": 0,
+        "is_author": false,
+        "view_count": 8,
+        "is_viewed": true,
+        "created_at": "2026-12-03T09:00:00+08:00",
+        "updated_at": "2026-12-03T09:00:00+08:00"
+      }
+    ]
+  },
+  "favorites": {
+    "items": [
+      {
+        "id": 1,
+        "user_id": "u1",
+        "target_type": "post",
+        "target_id": "1",
+        "target": {
+          "id": 1,
+          "title": "星海杂记",
+          "body": "今晚的星海特别亮。",
+          "author_nickname": "Aster"
+        },
+        "created_at": "2026-12-04T10:10:00+08:00"
+      },
+      {
+        "id": 2,
+        "user_id": "u1",
+        "target_type": "message",
+        "target_id": "m1",
+        "target": {
+          "id": "m1",
+          "conversation_id": "g1",
+          "sender_nickname": "Aster",
+          "type": "text",
+          "content": "晚上好",
+          "seq": 1,
+          "status": "sent",
+          "created_at": "2026-12-04T14:18:00+08:00"
+        },
+        "created_at": "2026-12-04T14:20:00+08:00"
+      },
+      {
+        "id": 3,
+        "user_id": "u1",
+        "target_type": "live",
+        "target_id": "1",
+        "target": {
+          "id": 1,
+          "title": "星海夜航直播",
+          "status": "live"
+        },
+        "created_at": "2026-12-04T14:00:00+08:00"
+      },
+      {
+        "id": 4,
+        "user_id": "u1",
+        "target_type": "voice",
+        "target_id": "vc1",
+        "target": {
+          "id": "vc1",
+          "name": "深夜电台",
+          "member_count": 5
+        },
+        "created_at": "2026-12-04T13:00:00+08:00"
+      },
+      {
+        "id": 5,
+        "user_id": "u1",
+        "target_type": "game",
+        "target_id": "1",
+        "target": {
+          "id": 1,
+          "name": "星海狼人杀",
+          "status": "waiting"
+        },
+        "created_at": "2026-12-04T12:00:00+08:00"
+      }
+    ]
+  }
+}

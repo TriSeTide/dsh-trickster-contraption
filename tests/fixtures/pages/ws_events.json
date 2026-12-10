@@ -1,0 +1,156 @@
+[
+  {
+    "type": "message.new",
+    "data": {
+      "conversation_id": "g1",
+      "message_id": "m9",
+      "sender_id": "u2",
+      "content": "新消息",
+      "type": "text",
+      "media": null,
+      "reply_to": null,
+      "seq": 9,
+      "ts": "2026-12-04T14:30:00+08:00",
+      "subgroup_id": null
+    }
+  },
+  {
+    "type": "message.new",
+    "data": {
+      "conversation_id": "c1",
+      "message_id": "m10",
+      "sender_id": "u3",
+      "content": "在吗",
+      "type": "text",
+      "media": null,
+      "reply_to": null,
+      "seq": 10,
+      "ts": "2026-12-04T14:31:00+08:00"
+    }
+  },
+  {
+    "type": "message.recall",
+    "data": {
+      "conversation_id": "g1",
+      "message_id": "m2",
+      "seq": 2
+    }
+  },
+  {
+    "type": "message.read",
+    "data": {
+      "conversation_id": "g1",
+      "message_id": "m1",
+      "user_id": "u2",
+      "seq": 1
+    }
+  },
+  {
+    "type": "message.poke",
+    "data": {
+      "conversation_id": "g1",
+      "message_id": "m11",
+      "sender_id": "u2",
+      "sender_name": "Aster",
+      "target_user_id": "u1",
+      "target_name": "爱莉",
+      "seq": 11,
+      "ts": "2026-12-04T14:32:00+08:00",
+      "subgroup_id": null
+    }
+  },
+  {
+    "type": "typing",
+    "data": {
+      "conversation_id": "g1",
+      "user_id": "u2",
+      "is_typing": true
+    }
+  },
+  {
+    "type": "presence.update",
+    "data": {
+      "user_id": "u3",
+      "online": false,
+      "status": "offline"
+    }
+  },
+  {
+    "type": "post.created",
+    "post": {
+      "id": "3",
+      "title": "新帖",
+      "body": "内容",
+      "owner_id": "u2",
+      "group_id": null,
+      "visibility": "public",
+      "created_at": "2026-12-04T14:33:00+08:00"
+    }
+  },
+  {
+    "type": "post.viewed",
+    "data": {
+      "post_id": "1",
+      "view_count": 35,
+      "viewer_id": "u3",
+      "allowed_group_ids": []
+    }
+  },
+  {
+    "type": "comment.created",
+    "data": {
+      "post_id": "1",
+      "comment": {
+        "id": 3,
+        "post_id": "1",
+        "body": "不错"
+      },
+      "comment_count": 3
+    }
+  },
+  {
+    "type": "favorite.changed",
+    "data": {
+      "target_type": "post",
+      "target_id": "1",
+      "favorite_id": 1,
+      "action": "added"
+    }
+  },
+  {
+    "type": "live.channel.status.changed",
+    "data": {
+      "channel_id": 1,
+      "status": "live"
+    }
+  },
+  {
+    "type": "live.viewers.changed",
+    "data": {
+      "channel_id": 1,
+      "viewer_count": 13
+    }
+  },
+  {
+    "type": "voice.channel.member_count_changed",
+    "data": {
+      "channel_id": "vc1",
+      "member_count": 6
+    }
+  },
+  {
+    "type": "voice.state",
+    "data": {
+      "channel_id": "vc1",
+      "user_id": "u3",
+      "state": "joined"
+    }
+  },
+  {
+    "type": "chat.subscribed",
+    "data": {
+      "conversation_id": "g1",
+      "last_seq": 4
+    }
+  }
+]
