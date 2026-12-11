@@ -129,10 +129,17 @@ class ImageAttacher:
         index_by_media: dict[str, int] = {}
 
         for media in page.media:
-            if media.kind != "image" or media.status != "ready":
+            if media.kind != "image":
+                continue
+            # A WS frame may carry only the media id before its descriptor
+            # arrives.  The id is enough to download: loading/error media are
+            # retried here instead of staying as unrenderable placeholders.
+            if media.status == "expired":
                 continue
             media_id = media.media_id
             if not media_id:
+                if media.status == "loading":
+                    continue
                 result.errors[media.ref] = "missing media_id"
                 result.failed_refs.add(media.ref)
                 continue

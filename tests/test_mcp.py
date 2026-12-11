@@ -615,3 +615,17 @@ def test_media_images_importable_without_runtime():
     from ayla_cli.media.images import ImageAttacher as Imported
 
     assert Imported is ImageAttacher
+def test_already_delivered_image_is_labelled_in_text() -> None:
+    from ayla_cli.mcp.tools import with_image_placeholders
+
+    page = Page(
+        rev=1,
+        route="/chat/c1",
+        title="聊天",
+        text="看 [[image:m1]]",
+        media=[MediaRef(ref="m1", kind="image", media_id="mid-1", status="ready", marker="[[image:m1]]")],
+    )
+    page.text = page.text.replace("[[image:m1]]", "[图片 m1]")
+    rendered = with_image_placeholders(page.text, page, set(), {"m1": "already delivered"})
+    assert rendered == "看 [图片 m1 · 已发送过]"
+

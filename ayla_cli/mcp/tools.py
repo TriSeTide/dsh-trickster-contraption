@@ -180,6 +180,8 @@ def with_image_placeholders(
             if len(reason) > MAX_IMAGE_ERROR_CHARS:
                 reason = reason[:MAX_IMAGE_ERROR_CHARS] + "…"
             labels[media.ref] = f"加载失败：{reason}" if reason else "加载失败"
+        elif (errors or {}).get(media.ref) == "already delivered":
+            labels[media.ref] = "已发送过"
     if not labels:
         return text
     for ref, label in labels.items():

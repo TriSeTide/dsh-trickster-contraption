@@ -9,7 +9,9 @@ from __future__ import annotations
 
 import copy
 import inspect
+import json
 import logging
+import re
 import threading
 import time
 import uuid
@@ -31,7 +33,14 @@ from .help import ALIASES as HELP_ALIASES
 from .help import NAV as HELP_NAV
 from .help import TOPICS as HELP_TOPICS
 from .help import help_text, resolve_topic
-from .state import DraftBook, PageStack, RuntimeState, SeenMedia
+from .state import (
+    DraftBook,
+    PageStack,
+    RuntimeState,
+    SeenMedia,
+    page_from_dict,
+    page_to_dict,
+)
 from .store import SqliteStore
 
 logger = logging.getLogger("ayla_cli.runtime")
@@ -380,9 +389,10 @@ class Runtime:
         self._last_error: tuple[str, str] | None = None
 
         loaded_stack = self._load_stack()
+        loaded_current = self._load_current_page()
         self._state = RuntimeState(
-            rev=0,
-            current=None,
+            rev=int(getattr(loaded_current, "rev", 0) or 0),
+            current=loaded_current,
             stack=PageStack.from_dicts(loaded_stack, max_depth=max_stack_depth),
             drafts=DraftBook(self.store),
             seen=SeenMedia(self.store),
@@ -440,6 +450,7 @@ class Runtime:
         """
         started = time.monotonic()
         payload: dict | None = None
+        command = self._strip_ayla_prefix(command)
         with self._cond:
             self._ensure_ws_locked()
             self._subscribe_chat_ws()
@@ -1779,7 +1790,7 @@ class Runtime:
         # every page.  Row-index navigation is explicit-only (`m open #3`) so
         # a user id can never be swallowed by a friends/requests row lookup.
         if not target.startswith("#"):
-            return self._open_private_with_user(target, parsed)
+            return self._open_chats_target(target, parsed)
         row_target = target[1:]
         if not row_target.isdigit():
             raise make_error(
@@ -5785,7 +5796,6 @@ class Runtime:
             {"kind": "line", "text": notice},
             {"kind": "line", "text": ""},
         ] + blocks
-        page.data["footer"] = [notice] + list(page.data.get("footer") or [])
         # Keep a plain-text result even if a custom renderer stops consuming
         # _blocks; `wait` must always say whether it timed out or changed.
         page.text = notice + ("\n\n" + page.text if page.text else "")
@@ -6448,6 +6458,7 @@ class Runtime:
         if not (page.data.get("status_only") and page.data.get("keep_current")):
             self._state.current = page
             self._persist_stack()
+            self._persist_current()
         self._change_counter += 1
         self._cond.notify_all()
         return page
@@ -6457,6 +6468,35 @@ class Runtime:
             self.store.save_stack(self._state.stack.to_dicts())
         except Exception as exc:  # persistence must not break the REPL
             self._store_error = str(exc)
+
+    def _persist_current(self) -> None:
+        page = self._state.current
+        if page is None:
+            return
+        try:
+            self.store.set_meta("current_page", json.dumps(page_to_dict(page), ensure_ascii=False))
+        except Exception as exc:  # persistence must not break the REPL
+            self._store_error = str(exc)
+
+    def _load_current_page(self) -> Page | None:
+        try:
+            raw = self.store.get_meta("current_page")
+        except Exception:
+            return None
+        if not raw:
+            return None
+        try:
+            payload = json.loads(raw)
+            if not isinstance(payload, dict):
+                return None
+            return page_from_dict(payload)
+        except Exception:
+            return None
+
+    @staticmethod
+    def _strip_ayla_prefix(command: str) -> str:
+        """Accept a leading `ayla`/`ayla-cli` token before the real command."""
+        return re.sub(r"^\s*(?:ayla(?:-cli)?\s+)+", "", str(command or ""), flags=re.IGNORECASE).strip()
 
     def _load_stack(self) -> list[dict]:
         try:

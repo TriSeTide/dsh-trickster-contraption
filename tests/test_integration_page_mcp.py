@@ -157,3 +157,38 @@ def test_home_status_aggregates_post_unread(tmp_path: Path) -> None:
         assert "●帖子 5" in page.status.render()
     finally:
         runtime.close()
+def test_persisted_page_keeps_images_after_runtime_restart(tmp_path: Path) -> None:
+    """The saved current page survives a restart and still renders its image."""
+    client = FakeClient()
+    store = SqliteStore(tmp_path / "state.db")
+    first = Runtime(client, store, width=100, clock=lambda: "12:00:00")
+    try:
+        result = first.execute("/chats open u2")
+        assert result.ok, result.error
+        assert any(media.kind == "image" for media in first.read().media)
+    finally:
+        first.close()
+
+    reopened = SqliteStore(tmp_path / "state.db")
+    second = Runtime(client, reopened, width=100, clock=lambda: "12:00:00")
+    try:
+        page = second.read()
+        assert "看这个" in page.text
+        assert any(media.kind == "image" for media in page.media), page.media
+        signer = FakeSigner()
+        service = ToolService(
+            second,
+            image_signer=signer,
+            images=ImageAttacher(
+                signer,
+                fetch_bytes=lambda url: _png_bytes(),
+                max_images=4,
+            ),
+        )
+        payload = service.call("ayla_read", {})
+        assert any(block["type"] == "image" for block in payload["content"][1:])
+        assert payload["structuredContent"]["media"][0]["attachment"] == 0
+    finally:
+        second.close()
+
+

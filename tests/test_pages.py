@@ -535,6 +535,7 @@ def test_messages_center_and_empty_states() -> None:
     empty_last = build_messages([{"id": "c3", "type": "group", "title": "空群会话"}], BADGES)
     assert "[群 c3]" in empty_last.text
     assert "暂无消息" in empty_last.text
+    assert empty_last.text.count("暂无消息") == 1
     assert "--:--" not in empty_last.text
 
     assert "暂无会话" in build_messages([], BADGES).text

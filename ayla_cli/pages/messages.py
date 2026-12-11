@@ -84,10 +84,10 @@ def _conversation_row(index: int, conv: dict[str, Any], width: int, *, spans_day
         if preview in ("（空消息）", "空消息", "--", "-"):
             preview = ""
         preview = preview or "暂无消息"
-        time_text = format_clock_with_date(last.get("created_at"), always_date=spans_days) or "暂无消息"
+        time_text = format_clock_with_date(last.get("created_at"), always_date=spans_days) or ""
     else:
-        preview = ""
-        time_text = "暂无消息"
+        preview = "暂无消息"
+        time_text = ""
     sender = as_text(last.get("sender_name"))
 
     conv_id = as_text(conv.get("open_id") or conv.get("id"))

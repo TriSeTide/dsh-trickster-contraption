@@ -671,3 +671,79 @@ def test_close_is_idempotent(tmp_path):
     runtime.close()
     runtime.close()
     assert client.closed is True
+
+
+def test_ayla_prefix_is_optional(tmp_path):
+    runtime, client, store, factory = make_runtime(tmp_path)
+    try:
+        result = runtime.execute("ayla h")
+        assert result.ok
+        assert runtime.read().route == "/home"
+        result = runtime.execute("AYLA m")
+        assert result.ok
+        assert runtime.read().route.startswith("/messages")
+    finally:
+        runtime.close()
+
+
+def test_m_open_accepts_trailing_message(tmp_path):
+    runtime, client, store, factory = make_runtime(tmp_path)
+    try:
+        result = runtime.execute("ayla m open u2 text 你好")
+        assert result.ok, getattr(result, "error", None)
+        assert client.sent[-1][0] == "c1"
+        assert client.sent[-1][1]["content"] == "你好"
+        assert result.page.route.endswith("c1")
+    finally:
+        runtime.close()
+
+
+def test_current_page_survives_runtime_restart(tmp_path):
+    runtime, client, store, factory = make_runtime(tmp_path)
+    try:
+        result = runtime.execute("/chats open u2")
+        assert result.ok
+        before = runtime.read()
+        assert before.route.endswith("c1")
+    finally:
+        runtime.close()
+
+    runtime2, client2, store2, factory2 = make_runtime(tmp_path)
+    try:
+        restored = runtime2.read()
+        assert restored is not None
+        assert restored.route == before.route
+        assert "消息20" in restored.text
+    finally:
+        runtime2.close()
+
+
+def test_wait_timeout_notice_is_rendered_once(tmp_path):
+    runtime, client, store, factory = make_runtime(tmp_path)
+    try:
+        runtime.execute("/h")
+        result = runtime.execute("/wait --timeout 50ms")
+        assert result.ok
+        assert result.page.text.count("等待超时") == 1
+    finally:
+        runtime.close()
+
+
+
+def test_progressive_chat_commands_match_one_shot(tmp_path):
+    runtime, client, store, factory = make_runtime(tmp_path)
+    try:
+        assert runtime.execute("m").ok
+        assert runtime.execute("open u2").ok
+        assert runtime.read().route.endswith("c1")
+        assert runtime.execute("text 逐级一").ok
+        assert client.sent[-1][1]["content"] == "逐级一"
+
+        assert runtime.execute("m open u2").ok
+        assert runtime.execute("text 逐级二").ok
+        assert client.sent[-1][1]["content"] == "逐级二"
+
+        assert runtime.execute("ayla m open u2 text 逐级三").ok
+        assert client.sent[-1][1]["content"] == "逐级三"
+    finally:
+        runtime.close()

@@ -104,6 +104,19 @@ DSH 的 MCP server 配置：
 
 模型只应使用两个工具：ayla_exec 与 ayla_read。两者都返回完整 Page 和当前页图片附件。
 
+## 命令形态与页面持久
+
+`ayla_exec` 接受四种等价写法：
+
+- `ayla m open <用户id> text <内容>`：带 `ayla` 前缀的完整命令
+- `m open <用户id> text <内容>`：省略 `ayla` 的完整命令
+- 先 `m`，再 `open <用户id>`，再 `text <内容>`：从当前页逐级输入
+- 先 `m open <用户id>`，再 `text <内容>`：打开目标后直接续写动作
+
+当前页面路径可以充当逐级命令的前缀：在消息中心输入 `open <用户id>` 等同于 `m open <用户id>`；命令后半段会接在当前页语义上。切换上级页面的命令（如 `p`、`gr`、`b`）不继承当前页前缀。
+
+MCP server 在 DSH 会话存活期间保持同一个运行时；页面栈和当前页写入 `state.db`，因此 MCP 重启或下次打开时，`ayla_read` 看到的至少是上次的页面，通常还会叠加本次执行的页面。
+
 ## 配置/路径
 
 - 配置：`~/.ayla-cli/config.json`

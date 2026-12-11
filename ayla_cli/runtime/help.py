@@ -252,7 +252,13 @@ def help_text(topic: str | None = None) -> str:
         )
         lines.append(
             "命令可逐级叠加，例如 gr -> tab 语音 -> open <房间id>；chats -> open <用户id>。"
-            "命令可带或不带前导斜杠；REPL 内也可用 ayla 开头的完整命令。"
+        )
+        lines.append(
+            "当前页面路径可作逐级命令前缀：进入消息中心后输入 open <用户id> 等同 m open <用户id>；"
+            "也可一次写成 m open <用户id> text <内容>，与逐级发送状态一致。"
+        )
+        lines.append(
+            "命令可带或不带前导斜杠；ayla 前缀可加在任意命令前。切换上级页面的命令不继承当前页前缀。"
         )
     return "\n".join(lines).rstrip()
 

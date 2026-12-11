@@ -171,3 +171,19 @@ def test_expired_and_non_image_refs_are_skipped():
 
     assert set(result.attached_refs) == {"m1"}
     assert signer.download_calls == [("mid-1", "thumb")]
+def test_loading_media_with_id_is_still_downloaded():
+    page = make_page()
+    page.media[0].status = "loading"
+    result = ImageAttacher(BatchSigner({"thumb": make_png()})).collect(page)
+    assert result.failed_refs == set()
+    assert result.attached_refs == {"m1": 0}
+
+
+def test_expired_media_is_not_downloaded():
+    page = make_page()
+    page.media[0].status = "expired"
+    signer = BatchSigner({"thumb": make_png()})
+    result = ImageAttacher(signer).collect(page)
+    assert result.attachments == []
+    assert signer.download_calls == []
+

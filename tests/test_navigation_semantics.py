@@ -101,6 +101,8 @@ def test_help_short_aliases_and_no_duplicate_common(tmp_path):
             assert "帮助主题" not in result.page.text
         common = help_text("common")
         assert common.count("通用") == 1
+        assert "当前页面路径可作逐级命令前缀" in common
+        assert "m open <用户id> text <内容>" in common
         # Help topics and page action rows must agree on destructive/basic
         # actions.
         assert "m pin" in help_text("m")
