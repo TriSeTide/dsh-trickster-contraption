@@ -256,7 +256,7 @@ FAVORITES = [
     },
 ]
 
-EXPECTED_POSTS_80 = "=== screen 0 | 14:22:03 | /posts ===\nAyla   主页   语音   直播   [帖子]   桌游       搜索   我\n帖子 · [全部]   热门   公开   好友   我的\n共 1 条帖子\n────────────────────────────────────────────────────────────────────────────────\n9. 小鹿  12-03 20:14  [公开]\n    周末的冰樱外拍\n    今天去公园拍了新照片，光线很好。\n    [图片 m1]\n    评论 3 · 浏览 12\n────────────────────────────────────────────────────────────────────────────────\n已显示 1 条 · r 刷新\n筛选: p all|hot|public|friends|mine\n操作: p open <id> · p create · p all · p mine · p user <id> · r 刷新 · ? 帮助\n── 状态 ────────────────────────────────────────────────────────────────────────\n●私信 3   ●群 17(@2)   ●帖子 0   ●申请 4   14:22:03 在线\nAyla / 帖子 / 帖子"
+EXPECTED_POSTS_80 = "=== screen 0 | 14:22:03 | /posts ===\nAyla   主页   语音   直播   [帖子]   桌游       搜索   我\n帖子 · [全部]   热门   公开   好友   我的\n共 1 条帖子\n────────────────────────────────────────────────────────────────────────────────\n[帖子 9] 小鹿  12-03 20:14  [公开]\n    周末的冰樱外拍\n    今天去公园拍了新照片，光线很好。\n    [图片 m1]\n    评论 3 · 浏览 12\n────────────────────────────────────────────────────────────────────────────────\n已显示 1 条 · r 刷新\n筛选: p all|hot|public|friends|mine\n操作: p open <id> · p create · p all · p mine · p user <id> · r 刷新 · ? 帮助\n── 状态 ────────────────────────────────────────────────────────────────────────\n●私信 3   ●群 17(@2)   ●帖子 0   ●申请 4   14:22:03 在线\nAyla / 帖子 / 帖子"
 
 def test_posts_hub_golden_80_columns() -> None:
     page = build_posts_hub([POST_A], BADGES, "all", 80)
@@ -268,7 +268,7 @@ def test_posts_hub_golden_80_columns() -> None:
 def test_posts_hub_filters_and_dedicated_scopes() -> None:
     all_page = build_posts_hub([POST_A, POST_B], BADGES, "all")
     assert "帖子 · [全部]   热门   公开   好友   我的" in all_page.text
-    assert "9. 小鹿" in all_page.text and "10. 阿狸" in all_page.text
+    assert "[帖子 9] 小鹿" in all_page.text and "[帖子 10] 阿狸" in all_page.text
     assert all_page.data["posts"][0]["id"] == 9
     assert all_page.data["posts"][1]["id"] == 10
     assert "p mine" in all_page.actions
@@ -339,15 +339,19 @@ def test_post_detail_comments_and_media_markers() -> None:
     assert "回复 @阿蓝" in text
     assert "#1 阿蓝" in text and "#2 阿狸" in text
     assert "回复：p reply <评论ID> <内容>" in text
-    assert "删除：p del-comment <行号>" in text
+    assert "删除：p del-comment <评论ID>" in text
+    assert "行首 # 后的数字就是评论 ID" in text
     assert "[可删除]" in text
     assert "作者：你 · 可编辑/删除" in text
     commands = [action for action in page.actions]
     assert any(action == "p comment" or action.startswith("p comment ") for action in commands)
     assert any(action == "p reply" or action.startswith("p reply ") for action in commands)
-    assert "p edit" in commands and "p delete" in commands
-    assert "p share --to <会话ID>" in commands
+    assert "p edit" in commands and "p delete" in commands and "p delete --yes" in commands
+    assert "p share --to <用户id|群id>" in commands
+    assert "p del-comment <评论ID>" in commands
+    assert "p del-comment <评论ID> --yes" in commands
     assert "p del-comment" in page.text
+    assert "p share --to u2" in page.text and "p share --to g1" in page.text
     assert [media.ref for media in page.media] == ["m1", "m2"]
     assert [media.media_id for media in page.media] == ["media-p1", "media-c1"]
 
@@ -356,6 +360,20 @@ def test_post_detail_comments_and_media_markers() -> None:
     lowered = text.lower()
     assert "base64" not in lowered
     assert not re.search(r"[A-Za-z0-9+/]{120,}={0,2}", text)
+
+
+def test_comment_rows_show_real_comment_ids_not_row_numbers() -> None:
+    comments = [
+        {"id": "14", "author": {"id": "u2", "nickname": "阿蓝"}, "body": "第一条", "is_author": True},
+        {"id": "15", "author": {"id": "u3", "nickname": "阿狸"}, "body": "第二条"},
+    ]
+    page = build_post_detail(dict(POST_A, is_author=True), comments, BADGES)
+    assert "#14 阿蓝" in page.text
+    assert "#15 阿狸" in page.text
+    assert "#1 阿蓝" not in page.text
+    assert "p del-comment <评论ID>" in page.actions
+    assert "p del-comment <评论ID>" in page.text
+    assert "p del-comment <行号>" not in page.text
 
 
 def test_post_detail_non_author_has_no_edit_delete() -> None:
@@ -558,9 +576,12 @@ def test_favorites_all_types_and_unavailable() -> None:
     page = build_favorites(FAVORITES, BADGES)
     assert page.route == "/favorites"
     assert page.title == "我的收藏"
-    for label in ("[帖子]", "[消息]", "[直播]", "[语音房]", "[桌游房]"):
+    for label in ("[帖子 9]", "[消息 m1]", "[直播 1]", "[语音房 v1]", "[桌游房 g2]"):
         assert label in page.text
     assert "内容不可用" in page.text
+    assert "[收藏 6] [帖子 99]" in page.text
+    assert "帖子已删除或无访问权限" in page.text
+    assert page.data["ordered"][-1]["openable"] is False
     assert [row["type"] for row in page.data["ordered"]] == [
         "post",
         "message",
@@ -640,6 +661,12 @@ def test_social_actions_are_plain_and_layer_hint_is_singular() -> None:
         assert page.actions, page.route
         for action in page.actions:
             assert not action.startswith("/"), (page.route, action)
-            assert "--title" not in action, (page.route, action)
+            if page.data.get("mode") not in ("create", "edit"):
+                assert "--title" not in action, (page.route, action)
         assert render_repl_page(page, width=80).count("逐级叠加") == 1, page.route
         assert render_page(page, width=80).count("逐级叠加") == 0, page.route
+
+    # Form pages must expose the real submit/cancel commands, including options.
+    editor = build_post_editor(None, BADGES)
+    assert "p create --title <标题> --content <正文>" in editor.actions
+    assert "b 取消" in editor.actions

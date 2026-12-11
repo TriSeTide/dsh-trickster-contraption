@@ -16,6 +16,7 @@ populate `Page.text`; `render_page` substitutes human friendly
 from __future__ import annotations
 
 import re
+from datetime import datetime
 from typing import Any, Iterable
 
 from .. import config
@@ -107,9 +108,14 @@ def _render_message(
     substitute_markers: bool,
 ) -> list[str]:
     lines: list[str] = []
-    time_text = as_text(block.get("time")) or "--:--"
-    sender = as_text(block.get("sender"))
-    header = f"{time_text}  {sender}".rstrip()
+    # Never invent a fake "--:--" clock: an unknown time simply leaves the
+    # header as the sender, while cross-day dates are already baked into the
+    # time string by the page builder.
+    time_text = as_text(block.get("time")).strip()
+    sender = as_text(block.get("sender")).strip()
+    if block.get("mine") and not sender.startswith("我"):
+        sender = f"我 · {sender}" if sender else "我"
+    header = f"{time_text}  {sender}".strip()
     lines.extend(wrap_display(header, width))
     indent = as_text(block.get("indent")) or " " * 7
     body_lines = block.get("body_lines") or [""]
@@ -306,7 +312,7 @@ def _render_chrome(
     data = page.data or {}
     lines: list[str] = []
 
-    clock = as_text(page.status.clock) or "--:--:--"
+    clock = as_text(page.status.clock) or datetime.now().strftime("%H:%M:%S")
     route = as_text(page.route) or "/"
     lines.append(f"=== screen {int(page.rev)} | {clock} | {route} ===")
 
@@ -345,6 +351,10 @@ def _render_layout(
 ) -> str:
     width = max(20, int(width))
     data = page.data or {}
+    if data.get("status_only"):
+        # `st` is a status-bar query, not a page: return the bar alone so the
+        # caller never has to parse the whole (possibly stale) page again.
+        return page.status.render()
     lines = _render_chrome(
         page, width, plain_commands=plain_commands, show_tabs=show_tabs
     )

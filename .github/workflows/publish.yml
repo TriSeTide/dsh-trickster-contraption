@@ -45,13 +45,14 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          cp "artifacts/win32-x64/ayla.exe" "npm/win32-x64/bin/ayla.exe"
-          cp "artifacts/darwin-arm64/ayla" "npm/darwin-arm64/bin/ayla"
-          cp "artifacts/darwin-x64/ayla" "npm/darwin-x64/bin/ayla"
-          cp "artifacts/linux-x64/ayla" "npm/linux-x64/bin/ayla"
-          cp "artifacts/linux-arm64/ayla" "npm/linux-arm64/bin/ayla"
-          chmod +x npm/darwin-arm64/bin/ayla npm/darwin-x64/bin/ayla \
-                   npm/linux-x64/bin/ayla npm/linux-arm64/bin/ayla
+          for platform in win32-x64 darwin-arm64 darwin-x64 linux-x64 linux-arm64; do
+            mkdir -p "npm/$platform/bin/ayla"
+            cp -R "artifacts/$platform/." "npm/$platform/bin/ayla/"
+          done
+          chmod +x npm/darwin-arm64/bin/ayla/ayla npm/darwin-x64/bin/ayla/ayla \
+                   npm/linux-x64/bin/ayla/ayla npm/linux-arm64/bin/ayla/ayla
+
+      - run: node scripts/check-package.mjs
 
       - name: Publish platform packages first
         shell: bash

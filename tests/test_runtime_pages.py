@@ -1050,9 +1050,9 @@ def test_group_management_commands_on_owner_group(tmp_path):
         runtime.execute("gr open 20 info")
         runtime.execute("gr role u2 admin")
         assert any(call[0] == "set_member_role" and call[3] == "admin" for call in client.calls)
-        runtime.execute("gr kick u2")
+        runtime.execute("gr kick u2 --yes")
         assert any(call[0] == "remove_member" and call[2] == "u2" for call in client.calls)
-        runtime.execute("gr transfer u2")
+        runtime.execute("gr transfer u2 --yes")
         assert any(call[0] == "transfer_group_owner" and call[2] == "u2" for call in client.calls)
 
         runtime.execute("gr subgroup add 新子群")
@@ -1064,11 +1064,11 @@ def test_group_management_commands_on_owner_group(tmp_path):
         runtime.execute("gr subgroup delete s20a")
         assert any(call[0] == "delete_subgroup" for call in client.calls)
 
-        left = runtime.execute("gr leave")
+        left = runtime.execute("gr leave --yes")
         assert left.page.route == "/groups"
         assert any(call[0] == "leave_group" for call in client.calls)
         runtime.execute("gr open 20 info")
-        runtime.execute("gr dissolve 20")
+        runtime.execute("gr dissolve 20 --yes")
         assert any(call[0] == "dissolve_group" and call[1] == "20" for call in client.calls)
     finally:
         runtime.close()
@@ -1171,12 +1171,12 @@ def test_voice_hub_filters_and_room_commands(tmp_path):
         page = runtime.execute("v image a.png").page
         assert client.sent[-1][1]["segments"][-1]["type"] == "image"
 
-        runtime.execute("v kick u2")
+        runtime.execute("v kick u2 --yes")
         assert any(call[0] == "voice_member_action" and call[3] == "kick" for call in client.calls)
-        runtime.execute("v transfer u2")
+        runtime.execute("v transfer u2 --yes")
         assert any(call[0] == "voice_member_action" and call[3] == "transfer" for call in client.calls)
 
-        runtime.execute("v leave")
+        runtime.execute("v leave --yes")
         assert any(call[0] == "leave_voice" for call in client.calls)
         assert runtime.read().route == "/voice"
     finally:
@@ -1229,7 +1229,7 @@ def test_voice_create_delete_studio(tmp_path):
         assert any(call[0] == "create_voice_room" for call in client.calls)
         assert any(call[0] == "join_voice" and call[1] == "v9" for call in client.calls)
         assert page.data["room"].get("joined") is True
-        page = runtime.execute("v delete").page
+        page = runtime.execute("v delete --yes").page
         assert page.route == "/voice"
         assert any(call[0] == "delete_voice_room" for call in client.calls)
         studio = runtime.execute("v studio").page
@@ -1322,7 +1322,8 @@ def test_posts_hub_detail_comment_create_edit_delete(tmp_path):
         assert page.data["view"] == "post"
         assert any(call[0] == "record_post_view" for call in client.calls)
         comments = [action for action in page.actions if action.startswith("p comment")]
-        assert len(comments) == 1, comments
+        assert "p comment <内容>" in comments, comments
+        assert any("p comment --image" in action for action in comments), comments
 
         bare = runtime.execute("p comment").page
         assert "p comment <内容>" in bare.text
@@ -1335,7 +1336,7 @@ def test_posts_hub_detail_comment_create_edit_delete(tmp_path):
         runtime.execute("p reply cm1 再次")
         replies = [call for call in client.calls if call[0] == "create_comment"]
         assert replies[-1][2].get("reply_to") == "cm1"
-        runtime.execute("p del-comment cm1")
+        runtime.execute("p del-comment cm1 --yes")
         assert any(call[0] == "delete_comment" and call[2] == "cm1" for call in client.calls)
 
         page = runtime.execute("p create --title 新帖 --content 正文").page
@@ -1377,15 +1378,15 @@ def test_games_hub_room_and_owner_actions(tmp_path):
         runtime.execute("g join")
         assert any(call[0] == "join_game" and call[1] == "gm1" for call in client.calls)
         runtime.execute("g members")
-        runtime.execute("g kick u2")
+        runtime.execute("g kick u2 --yes")
         assert any(call[0] == "kick_game" for call in client.calls)
-        runtime.execute("g transfer u2")
+        runtime.execute("g transfer u2 --yes")
         assert any(call[0] == "transfer_game" for call in client.calls)
         page = runtime.execute("g create --name 新桌游").page
         assert page.route == "/games/gm9"
         assert any(call[0] == "join_game" and call[1] == "gm9" for call in client.calls)
         assert page.data["room"].get("is_member") is True
-        page = runtime.execute("g leave").page
+        page = runtime.execute("g leave --yes").page
         assert page.route == "/games"
         runtime.execute("g open gm1")
         page = runtime.execute("g delete --yes").page
@@ -1406,7 +1407,10 @@ def test_message_center_tabs_and_request_actions(tmp_path):
         page = runtime.execute("m friends").page
         assert page.route == "/messages/friends"
         assert page.data["tab_line"] == "消息  私信  [好友]  认证"
-        runtime.execute("m remove u2")
+        preview = runtime.execute("m remove u2").page
+        assert "确认删除好友" in preview.text
+        assert not any(call[0] == "delete_friend" for call in client.calls)
+        runtime.execute("m remove u2 --yes")
         assert any(call[0] == "delete_friend" for call in client.calls)
         page = runtime.execute("m requests").page
         assert page.route == "/messages/requests"

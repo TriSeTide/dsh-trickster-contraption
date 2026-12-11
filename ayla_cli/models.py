@@ -1,6 +1,7 @@
 """Page/tool data contracts shared by runtime, pages, media and MCP."""
 from __future__ import annotations
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Any
 
 
@@ -34,9 +35,12 @@ class StatusBar:
     connection: str = "online"
     clock: str = ""
     media: str | None = None
+    # Optional account presence (backend), distinct from `connection`, which is
+    # the CLI<->server socket state.  None keeps the historical one-state bar.
+    account_status: str | None = None
 
     def render(self) -> str:
-        clock = self.clock or "--:--"
+        clock = self.clock or datetime.now().strftime("%H:%M")
         conn = {"online": "在线", "connecting": "重连中", "offline": "离线"}.get(self.connection, self.connection)
         parts = [
             f"●私信 {self.private_unread}",
@@ -46,7 +50,15 @@ class StatusBar:
         ]
         if self.media:
             parts.append(self.media)
-        parts.append(f"{clock} {conn}")
+        if self.account_status:
+            account = {"online": "在线", "offline": "离线", "auto": "自动"}.get(
+                self.account_status, self.account_status
+            )
+            # Both states carry an explicit label so "连接 在线 / 账号 离线"
+            # can never read as a contradiction.
+            parts.append(f"{clock} 连接 {conn} · 账号 {account}")
+        else:
+            parts.append(f"{clock} {conn}")
         return "   ".join(parts)
 
 

@@ -1,0 +1,25 @@
+{
+  "name": "@trisetide/trickster-contraption-win32-x64",
+  "version": "0.1.0",
+  "description": "Ayla CLI binary for Windows x64",
+  "license": "MIT",
+  "os": [
+    "win32"
+  ],
+  "cpu": [
+    "x64"
+  ],
+  "files": [
+    "bin/**"
+  ],
+  "engines": {
+    "node": ">=24.9.0"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/TriSeTide/dsh-trickster-contraption.git"
+  }
+}

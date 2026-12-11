@@ -21,6 +21,7 @@ from .common import (
     as_text,
     format_clock,
     make_page,
+    object_ref,
     page_location,
     page_status,
     text_block,
@@ -180,8 +181,9 @@ def _hub_row(index: int, room: dict[str, Any], width: int) -> str:
     owner = _owner_name(room)
     label = _status_label(room)
     labels = _visibility_labels(room)
-    key = as_text(room.get("id")) or str(index)
-    parts = [f"{key:>2}. {label} {title}"]
+    key = as_text(room.get("id")).strip()
+    # Copyable ref first; a bare ordinal after "1." cannot be pasted safely.
+    parts = [f"{object_ref('直播', key, index)} {label} {title}"]
     if owner:
         parts.append(owner)
     viewers = room.get("viewer_count")
@@ -560,8 +562,9 @@ def _studio_row(index: int, room: dict[str, Any], width: int) -> str:
     title = _title(room)
     label = _status_label(room)
     labels = _visibility_labels(room)
-    key = as_text(room.get("id")) or str(index)
-    parts = [f"{key:>2}. {label} {title}"]
+    key = as_text(room.get("id")).strip()
+    # Copyable ref first; a bare ordinal after "1." cannot be pasted safely.
+    parts = [f"{object_ref('直播', key, index)} {label} {title}"]
     viewers = room.get("viewer_count")
     if isinstance(viewers, int):
         parts.append(f"{viewers} 人在看")

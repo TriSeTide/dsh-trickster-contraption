@@ -17,8 +17,9 @@ from .common import (
     as_text,
     conversation_title,
     display_width,
-    format_clock,
+    format_clock_with_date,
     make_page,
+    object_ref,
     pad_display,
     page_location,
     page_status,
@@ -68,19 +69,31 @@ def _tab_header(tab: str, badges: dict[str, Any], total_unread: int) -> str:
     return context
 
 
-def _conversation_row(index: int, conv: dict[str, Any], width: int) -> str:
+def _conversation_row(index: int, conv: dict[str, Any], width: int, *, spans_days: bool = False) -> str:
     pinned = bool(conv.get("is_pinned"))
     unread = as_int(conv.get("unread_count"))
     dot = "●" if unread > 0 else "○"
     pin = "★" if pinned else " "
     title = conversation_title(conv, "未命名会话")
     last = conv.get("last_message") or {}
-    preview = as_text(last.get("preview")) or preview_for_message(last)
-    time_text = format_clock(last.get("created_at")) if last else "--:--"
+    if last:
+        preview = as_text(last.get("preview")).strip()
+        if preview in ("（空消息）", "空消息", "--", "-"):
+            preview = ""
+        preview = preview or preview_for_message(last)
+        if preview in ("（空消息）", "空消息", "--", "-"):
+            preview = ""
+        preview = preview or "暂无消息"
+        time_text = format_clock_with_date(last.get("created_at"), always_date=spans_days) or "暂无消息"
+    else:
+        preview = ""
+        time_text = "暂无消息"
     sender = as_text(last.get("sender_name"))
 
-    key = as_text(conv.get("open_id") or conv.get("id")) or "?"
-    prefix = f"{key:>2}. {pin}{dot} "
+    conv_id = as_text(conv.get("open_id") or conv.get("id"))
+    kind = as_text(conv.get("type") or conv.get("kind") or conv.get("conversation_type")).strip().lower()
+    is_group = kind == "group" or bool(conv.get("is_group")) or bool(conv.get("group_id"))
+    prefix = f"{object_ref('群' if is_group else '私信', conv_id, index)} {pin}{dot} "
     meta = f"({unread})" if unread else "     "
     fixed = f"  {meta}  {time_text}  "
     title_budget = max(6, min(16, width - display_width(prefix) - display_width(fixed) - 20))
@@ -108,13 +121,13 @@ def _friend_row(index: int, friendship: dict[str, Any], width: int) -> str:
         if bit and bit not in bits:
             bits.append(bit)
     dot = "●" if online_flag else "○"
-    key = as_text(user.get("short_id") or user.get("id")) or "?"
-    line = f"{key:>2}. {dot} {name}   {' · '.join(bits)}"
+    key = as_text(user.get("short_id") or user.get("id"))
+    line = f"{object_ref('用户', key, index)} {dot} {name}   {' · '.join(bits)}"
     return truncate_display(line, max(20, width))
 
 
 def _request_row(index: int, kind: str, name: str, message: str, width: int, entity_id: Any = None) -> str:
-    key = as_text(entity_id) or str(index)
+    key = as_text(entity_id)
     label = {
         "leave": "退群通知",
         "friend": "好友申请",
@@ -122,8 +135,24 @@ def _request_row(index: int, kind: str, name: str, message: str, width: int, ent
         "join": "入群申请",
     }.get(kind, "认证消息")
     detail = f"：{message}" if message else ""
-    line = f"{key:>2}. [{label}] {name}{detail}"
+    line = f"{object_ref('请求', key, index)} [{label}] {name}{detail}"
     return truncate_display(line, max(20, width))
+
+
+def _conversation_spans_days(conversations: list[dict[str, Any]]) -> bool:
+    """True when the visible conversation window covers more than one day.
+
+    A list mixing e.g. today's and yesterday's previews must not render all
+    times as bare ``HH:MM`` or the order looks shuffled.  ISO timestamps put
+    the date in the first ten characters, so no extra parser is needed.
+    """
+    dates = set()
+    for conv in conversations:
+        last = conv.get("last_message") or {}
+        raw = as_text(last.get("created_at")).strip()
+        if len(raw) >= 10 and raw[4] == "-" and raw[7] == "-":
+            dates.add(raw[:10])
+    return len(dates) > 1
 
 
 def _build_chat_blocks(conversations: list[dict[str, Any]], width: int) -> list[dict[str, Any]]:
@@ -132,7 +161,11 @@ def _build_chat_blocks(conversations: list[dict[str, Any]], width: int) -> list[
             text_block("暂无会话"),
             text_block("收到一条消息后，会话会出现在这里", indent="  "),
         ]
-    return [text_block(_conversation_row(index, conv, width)) for index, conv in enumerate(conversations, start=1)]
+    spans_days = _conversation_spans_days(conversations)
+    return [
+        text_block(_conversation_row(index, conv, width, spans_days=spans_days))
+        for index, conv in enumerate(conversations, start=1)
+    ]
 
 
 def _build_friend_blocks(friends: list[dict[str, Any]], width: int) -> list[dict[str, Any]]:
@@ -239,7 +272,8 @@ def build_messages(
     if tab == "friends":
         blocks = _build_friend_blocks(friend_rows, width)
         footer = f"已显示 {len(friend_rows)} 位好友 · 私信 / 认证 可切换 · m open <用户id> 打开私聊"
-        actions = ["m open <用户id>", "m remove <用户id>", "m requests", "r 刷新", "b 返回", "? 帮助"]
+        footer += " · 好友页删除好友需确认；消息列表仅移除（隐藏）会话：m remove <用户id> 预览，--yes 执行"
+        actions = ["m open <用户id>", "m remove <用户id>", "m remove <用户id> --yes", "m requests", "r 刷新", "b 返回", "? 帮助"]
     elif tab == "requests":
         blocks, refs = _build_request_blocks(
             request_rows, invite_rows, join_rows, leave_rows, width
@@ -249,11 +283,13 @@ def build_messages(
     else:
         blocks = _build_chat_blocks(ordered, width)
         footer = f"已显示 {len(ordered)} 个会话 · 好友 / 认证 可切换 · n 下一页"
+        footer += " · 好友页删除好友需确认；消息列表仅移除（隐藏）会话：m remove <用户id> 预览，--yes 执行"
         actions = [
             "m open <用户id>",
             "m pin <用户id>",
             "m unpin <用户id>",
             "m remove <用户id>",
+            "m remove <用户id> --yes",
             "m friends",
             "m requests",
             "r 刷新",

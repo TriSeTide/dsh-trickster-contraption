@@ -6,7 +6,16 @@ from typing import Any
 from .. import config
 from ..models import Page
 from ..render.text import compose_page_text
-from .common import as_int, as_text, make_page, page_location, page_status, text_block, truncate_display
+from .common import (
+    as_int,
+    as_text,
+    make_page,
+    object_ref,
+    page_location,
+    page_status,
+    text_block,
+    truncate_display,
+)
 from .posts import (
     author_name,
     clean_line,
@@ -41,6 +50,17 @@ SEARCH_GROUPS: tuple[tuple[str, str, str], ...] = (
 _LIVE_STATUS = {"live": "直播中", "idle": "空闲", "ended": "已结束"}
 _GAME_STATUS = {"waiting": "等待中", "playing": "对局中", "ended": "已结束"}
 
+# Copyable object reference shown on every result row, e.g. `[帖子 10]`.
+# The trailing bracket makes the id a standalone token, never glued to a dot.
+_RESULT_LABELS = {
+    "user": "用户",
+    "group": "群聊",
+    "post": "帖子",
+    "live": "直播间",
+    "voice": "语音房",
+    "game": "桌游室",
+}
+
 
 def _group_items(results: Any, key: str) -> tuple[list[dict[str, Any]], int, bool]:
     value = results.get(key) if isinstance(results, dict) else None
@@ -64,13 +84,37 @@ def _join_policy_label(item: dict[str, Any]) -> str:
     return ""
 
 
+def _public_id(kind: str, item: dict[str, Any]) -> str:
+    """The exact id the runtime resolves for this result type.
+
+    Mirrors runtime ``_id_of`` so the printed reference can be pasted into
+    ``s open``; users use their short id, everything else its primary id.
+    """
+    keys = ("short_id", "id") if kind == "user" else (
+        "id",
+        "conversation_id",
+        "room_id",
+        "post_id",
+        "game_id",
+        "user_id",
+    )
+    for key in keys:
+        value = as_text(item.get(key)).strip()
+        if value:
+            return value
+    return ""
+
+
 def _result_row(index: int, kind: str, item: dict[str, Any], width: int) -> list[dict[str, Any]]:
     lines: list[dict[str, Any]] = []
-    key = as_text(item.get("short_id") if kind == "user" else item.get("id")) or str(index)
+    label = _RESULT_LABELS.get(kind, kind)
+    # `[桌游室 5]` style: the type prefix disambiguates identical ids across
+    # result groups, and the bracket keeps the id a standalone copy target.
+    ref = object_ref(label, _public_id(kind, item), index)
     if kind == "user":
         name = display_name(item, "用户")
         username = as_text(item.get("username"))
-        head = f"{key:>2}. {name}"
+        head = f"{ref} {name}"
         if username:
             head += f"  @{username}"
         status = as_text(item.get("display_status"))
@@ -84,7 +128,7 @@ def _result_row(index: int, kind: str, item: dict[str, Any], width: int) -> list
 
     if kind == "group":
         title = as_text(item.get("title")).strip() or "未命名群"
-        head = f"{key:>2}. {title}"
+        head = f"{ref} {title}"
         if item.get("member_count") is not None:
             head += f"  {as_int(item.get('member_count'))} 人"
         policy = _join_policy_label(item)
@@ -96,7 +140,7 @@ def _result_row(index: int, kind: str, item: dict[str, Any], width: int) -> list
 
     if kind == "post":
         title = as_text(item.get("title")).strip()
-        head = f"{key:>2}. {author_name(item)}"
+        head = f"{ref} {author_name(item)}"
         if title:
             head += f"  「{truncate_display(title, max(8, width // 2))}」"
         tags = visibility_labels(item)
@@ -117,7 +161,7 @@ def _result_row(index: int, kind: str, item: dict[str, Any], width: int) -> list
 
     if kind == "live":
         title = as_text(item.get("title")).strip() or "未命名直播间"
-        head = f"{key:>2}. {title}"
+        head = f"{ref} {title}"
         owner = as_text(item.get("owner_nickname")).strip()
         if owner:
             head += f"  {owner}"
@@ -129,7 +173,7 @@ def _result_row(index: int, kind: str, item: dict[str, Any], width: int) -> list
 
     if kind == "voice":
         name = as_text(item.get("name")).strip() or "未命名语音房"
-        head = f"{key:>2}. {name}"
+        head = f"{ref} {name}"
         owner = as_text(item.get("owner_nickname")).strip()
         if owner:
             head += f"  {owner}"
@@ -140,7 +184,7 @@ def _result_row(index: int, kind: str, item: dict[str, Any], width: int) -> list
 
     if kind == "game":
         name = as_text(item.get("name")).strip() or "未命名桌游室"
-        head = f"{key:>2}. {name}"
+        head = f"{ref} {name}"
         owner = item.get("owner")
         owner_name = display_name(owner, "") if isinstance(owner, dict) else as_text(item.get("owner_nickname"))
         if owner_name:
@@ -151,7 +195,7 @@ def _result_row(index: int, kind: str, item: dict[str, Any], width: int) -> list
         lines.append(text_block(head))
         return lines
 
-    return [text_block(f"{key:>2}. {as_text(item.get('title') or item.get('name') or item.get('id'))}")]
+    return [text_block(f"{ref} {as_text(item.get('title') or item.get('name') or item.get('id'))}")]
 
 
 def build_search(
@@ -204,7 +248,16 @@ def build_search(
             blocks.append(text_block(f"── {label}（{group_total}）"))
             for item in items:
                 index += 1
-                ordered.append({"index": index, "type": kind, "id": item.get("id"), "title": item.get("title") or item.get("name") or display_name(item)})
+                ordered.append(
+                    {
+                        "index": index,
+                        "type": kind,
+                        "label": _RESULT_LABELS.get(kind, kind),
+                        "target_type": kind,
+                        "id": _public_id(kind, item) or None,
+                        "title": item.get("title") or item.get("name") or display_name(item),
+                    }
+                )
                 blocks.extend(_result_row(index, kind, item, width))
                 blocks.append(text_block(""))
         if not ordered:
@@ -213,12 +266,14 @@ def build_search(
         header.append(f"共 {total} 条结果")
 
     footer = [f"共 {total} 条结果" if query else "输入关键词后显示结果"]
+    if query and ordered:
+        footer.append("行首 [类型 id] 可直接复制为 s open <类型> <id>")
     if any_more:
         footer.append("还有更多：s next（按当前分类）")
 
     actions = ["s <关键词>", "s --type <分类>"]
     if query:
-        actions.extend(["s open <结果id>", "s next"])
+        actions.extend(["s open <类型> <编号>", "s open <id>", "s next"])
     actions.extend(["s --history", "s --clear-history", "b 返回", "? 帮助"])
 
     data = {

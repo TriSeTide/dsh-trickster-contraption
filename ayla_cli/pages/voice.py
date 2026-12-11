@@ -22,6 +22,7 @@ from .common import (
     format_clock,
     make_page,
     message_block,
+    object_ref,
     page_location,
     page_status,
     text_block,
@@ -200,8 +201,8 @@ def _hub_row(index: int, room: dict[str, Any], width: int) -> str:
     dot = "●" if members > 0 else "○"
     owner = _owner_name(room)
     labels = _visibility_labels(room)
-    key = as_text(room.get("id")) or str(index)
-    segments = [f"{key:>2}. {dot} {name}"]
+    key = as_text(room.get("id"))
+    segments = [f"{object_ref('语音房', key, index)} {dot} {name}"]
     tail_parts: list[str] = []
     if owner:
         tail_parts.append(owner)
@@ -328,14 +329,14 @@ def build_voice_hub(
 def _member_row(index: int, member: dict[str, Any], room: dict[str, Any]) -> str:
     user_id = _member_user_id(member)
     user = member.get("user") if isinstance(member.get("user"), dict) else {}
-    key = as_text(user.get("short_id") or user.get("id")) or str(index)
+    key = as_text(user.get("short_id") or user.get("id"))
     name = _member_name(member, room)
     tags: list[str] = []
     if user_id and user_id == as_text(room.get("owner_id")):
         tags.append("房主")
     if member.get("is_self") is True:
         tags.append("我")
-    line = f"{key:>2}. {name}"
+    line = f"{object_ref('用户', key, index)} {name}"
     if tags:
         line += f" [{'·'.join(tags)}]"
     joined = format_clock(member.get("joined_at"))
@@ -380,8 +381,11 @@ def _group_names(draft: dict[str, Any]) -> list[str]:
             return cleaned
     group_ids = draft.get("group_ids") or draft.get("allowed_group_ids") or []
     if isinstance(group_ids, list):
-        return [as_text(group_id) for group_id in group_ids if as_text(group_id)]
-    return []
+        cleaned = [as_text(group_id) for group_id in group_ids if as_text(group_id)]
+        if cleaned:
+            return cleaned
+    group_id = as_text(draft.get("group") or draft.get("group_id")).strip()
+    return [group_id] if group_id else []
 
 
 def build_voice_create(
@@ -397,9 +401,13 @@ def build_voice_create(
     width = max(20, int(width))
     draft = dict(draft or {})
     name = as_text(draft.get("name")).strip()
-    visibility = _visibility_text(draft.get("visibility"))
+    visibility_raw = as_text(draft.get("visibility")).strip().lower() or "public"
+    visibility = _visibility_text(visibility_raw)
     groups = _group_names(draft)
     group_text = "、".join(groups) if groups else "（未选择；可见范围=群可见时必填）"
+    group_required = visibility_raw == "group"
+    if group_required and not groups:
+        group_text += " ← 群可见必填，当前缺失"
 
     context = "新建语音房"
     subheader = [
@@ -411,10 +419,13 @@ def build_voice_create(
         text_block(f"可见范围: {visibility}（公开 / 好友 / 群可见）"),
         text_block(f"可见群: {group_text}"),
         text_block(""),
-        text_block("提交: v create <名称>"),
-        text_block("可选: --visibility public|friends|group", indent="  "),
+        text_block("提交: v create --name <名称> --visibility public|friends|group"),
+        text_block("群可见时必填: --group <群id>", indent="  "),
+        text_block("示例: v create --name 夜聊 --visibility friends", indent="  "),
     ]
-    actions = ["v create", "b 返回", "r", "? 帮助"]
+    if group_required and not groups:
+        blocks.append(text_block("提示: 可见范围=群可见时必须填写 --group，否则提交会失败", indent="  "))
+    actions = ["v create", "v create --name <名称>", "b 取消", "r", "? 帮助"]
     footer = ["填写完成后按提交命令创建", NAV_HINT]
     data = {
         "view": "voice_create",
@@ -452,8 +463,8 @@ def _studio_row(index: int, room: dict[str, Any], width: int) -> str:
     members = _member_count(room)
     labels = _visibility_labels(room)
     dot = "●" if members > 0 else "○"
-    key = as_text(room.get("id")) or str(index)
-    parts = [f"{key:>2}. {dot} {name}", f"{members} 人"]
+    key = as_text(room.get("id"))
+    parts = [f"{object_ref('语音房', key, index)} {dot} {name}", f"{members} 人"]
     if as_text(room.get("group_name")):
         parts.append(as_text(room.get("group_name")))
     if labels:
@@ -488,8 +499,12 @@ def build_voice_studio(
         blocks.append(text_block("你还没有创建语音房"))
         blocks.append(text_block("输入 v create 创建第一个语音房", indent="  "))
 
-    actions = ["v open <id>", "v create", "v delete <id>", "b 返回", "r"]
-    footer = [f"共 {len(owned)} 个语音房 · {total_members} 人在聊 · r 刷新", NAV_HINT]
+    actions = ["v open <id>", "v create", "v delete <id>", "v delete <id> --yes", "b 返回", "r"]
+    footer = [
+        f"共 {len(owned)} 个语音房 · {total_members} 人在聊 · r 刷新",
+        "删除房间需二次确认: 先 v delete <id> 预览目标，再 v delete <id> --yes",
+        NAV_HINT,
+    ]
     data = {
         "view": "voice_studio",
         "filter": "mine",
@@ -592,14 +607,20 @@ def build_voice_room(
     if not can_view:
         actions = ["b", "r"]
     elif joined:
-        actions = ["v text <内容>", "v image <路径>", "v members", "v leave", "b"]
+        actions = ["v text <内容>", "v image <路径>", "v members", "v leave", "v leave --yes", "b"]
     else:
         actions = ["v rejoin", "v members", "b"]
     if can_view and is_owner and joined:
-        actions = actions[:-1] + ["v kick <用户id>", "v transfer <用户id>", "v delete", "b"]
+        actions = actions[:-1] + [
+            "v kick <用户id>", "v kick <用户id> --yes",
+            "v transfer <用户id>", "v transfer <用户id> --yes",
+            "v delete", "v delete --yes", "v leave", "v leave --yes", "b",
+        ]
 
     footer = [
         f"房内消息 {len(message_list)} 条 · 显示最近 {min(len(message_list), WINDOW_LIMIT)} 条 · r 刷新",
+        "二次确认: v leave --yes 离开",
+        "v kick <用户id> --yes 移出 · v transfer <用户id> --yes 转让 · v delete --yes 删除房间",
         NAV_HINT,
     ]
     data = {

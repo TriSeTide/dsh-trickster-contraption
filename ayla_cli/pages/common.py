@@ -199,17 +199,74 @@ def as_text(value: Any) -> str:
     return "" if value is None else str(value)
 
 
+def _parse_clock(value: Any) -> datetime | None:
+    """Parse an ISO timestamp (or a bare HH:MM) into local naive time."""
+    if not value:
+        return None
+    raw = str(value).strip()
+    if not raw:
+        return None
+    try:
+        parsed = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+    except ValueError:
+        match = re.search(r"\b(\d{2}):(\d{2})", raw)
+        if not match:
+            return None
+        today = datetime.now()
+        return today.replace(
+            hour=int(match.group(1)), minute=int(match.group(2)), second=0, microsecond=0
+        )
+    if parsed.tzinfo is not None:
+        parsed = parsed.astimezone().replace(tzinfo=None)
+    return parsed
+
+
 def format_clock(value: Any) -> str:
     """Turn an ISO timestamp into a short message clock (HH:MM)."""
     if not value:
         return "--:--"
-    raw = str(value)
-    try:
-        parsed = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+    parsed = _parse_clock(value)
+    return parsed.strftime("%H:%M") if parsed else "--:--"
+
+
+def format_clock_with_date(
+    value: Any, *, now: datetime | None = None, always_date: bool = False
+) -> str:
+    """Clock that never hides the day when it is not today.
+
+    Today keeps the compact ``HH:MM``; any other day carries the date
+    (``MM-DD HH:MM``, with the year when it is not the current year).  This is
+    the display used for cross-day chats and list previews so an ordered
+    history never looks shuffled.  ``always_date`` forces the date even for
+    today, which a window spanning several days needs so every row is
+    unambiguous.  Invalid/missing values render as "".
+    """
+    parsed = _parse_clock(value)
+    if parsed is None:
+        return ""
+    reference = now or datetime.now()
+    if parsed.date() == reference.date() and not always_date:
         return parsed.strftime("%H:%M")
-    except ValueError:
-        match = re.search(r"\b(\d{2}):(\d{2})", raw)
-        return f"{match.group(1)}:{match.group(2)}" if match else "--:--"
+    if parsed.year == reference.year:
+        return parsed.strftime("%m-%d %H:%M")
+    return parsed.strftime("%Y-%m-%d %H:%M")
+
+
+def object_ref(label: str, value: Any = None, index: Any = None) -> str:
+    """A copyable, punctuation-free object reference such as ``[群 V7XW8J8V]``.
+
+    Ids must never be glued to a trailing dot: a row starts with the bracketed
+    reference, so copying it cannot pick up the list separator.  Rows with no
+    public id fall back to an ordinal marked with ``#`` so it is visibly not a
+    real id (``[群 #3]``).
+    """
+    label = as_text(label).strip() or "对象"
+    key = as_text(value).strip()
+    if key:
+        return f"[{label} {key}]"
+    if index is not None:
+        return f"[{label} #{index}]"
+    return f"[{label}]"
 
 
 def status_from_badges(badges: dict[str, Any] | None) -> StatusBar:
@@ -357,7 +414,10 @@ def preview_for_message(
         return f"{sender_name(message, users)} 戳了戳 {target_name}"
     if message_type == "system":
         return content or "[系统消息]"
-    return content or "（空消息）"
+    # Lists/tabs must not show a placeholder that reads like a broken message;
+    # "暂无消息" states the absence plainly.  Chat bodies keep their own
+    # "（空消息）" rendering via pages/chat.py.
+    return content or "暂无消息"
 
 
 def select_message_window(messages: Iterable[dict[str, Any]], limit: int | None = None) -> list[dict[str, Any]]:
@@ -471,13 +531,18 @@ def message_block(
     sender: str,
     body_lines: list[str],
     quote: str | None = None,
+    mine: bool = False,
 ) -> dict[str, Any]:
     return {
         "kind": "message",
-        "time": as_text(time_text) or "--:--",
+        # An unknown timestamp stays empty; the renderer must not invent
+        # "--:--" that looks like a real (but broken) clock.
+        "time": as_text(time_text),
         "sender": as_text(sender),
         "body_lines": [as_text(line) for line in body_lines],
         "quote": as_text(quote) if quote else None,
+        # "我" direction marker for messages the current user sent.
+        "mine": bool(mine),
     }
 
 
@@ -493,9 +558,11 @@ __all__ = [
     "conversation_title",
     "display_width",
     "format_clock",
+    "format_clock_with_date",
     "make_page",
     "media_status",
     "message_block",
+    "object_ref",
     "pad_display",
     "page_location",
     "page_status",

@@ -2,9 +2,10 @@
 from __future__ import annotations
 
 import re
+from datetime import datetime, timedelta
 
 from ayla_cli.pages.chat import build_group_chat, build_private_chat
-from ayla_cli.pages.common import display_width
+from ayla_cli.pages.common import display_width, format_clock_with_date
 from ayla_cli.pages.home import build_home
 from ayla_cli.pages.messages import build_messages
 from ayla_cli.render.text import render_page
@@ -288,7 +289,7 @@ CONVERSATIONS = [
 
 EXPECTED_HOME_100 = "=== screen 0 | 14:22:03 | /home ===\nAyla   [主页]   语音   直播   帖子   桌游       搜索   我\n主页 · 最近群「星海旅团」\n群切换 gr\n子群切换 gr subgroup <id>\n群页切换 gr tab <tab>\n────────────────────────────────────────────────────────────────────────────────────────────────────\n聊天 · 默认组 · 成员 128 · 未读 17 · @我 2 · ★置顶\n────────────────────────────────────────────────────────────────────────────────────────────────────\n（还没有消息，说点什么吧）\n────────────────────────────────────────────────────────────────────────────────────────────────────\nn 更早 · r 刷新 · b 返回\n操作: text 文本 · mixed 图文 · mention <用户id> <内容> · reply 引用 · recall 撤回 · poke 戳一戳\n  n 更早 · b 返回 · gr 群列表 · ? 帮助\n── 状态 ────────────────────────────────────────────────────────────────────────────────────────────\n●私信 3   ●群 17(@2)   ●帖子 0   ●申请 4   14:22:03 在线\nAyla / 主页 / 群「星海旅团」 / 聊天"
 
-EXPECTED_PRIVATE_80 = "=== screen 0 | 14:22:03 | /chat/c1 ===\nAyla   主页   语音   直播   帖子   桌游       搜索   我\n私信 · 小鹿   在线 · 未读 3\n────────────────────────────────────────────────────────────────────────────────\n20:14  小鹿\n       今天拍了新照片\n20:15  小鹿\n       看这个 [图片 m1] 还有这个 [图片 m2 · 已过期][视频]\n20:16  阿狸\n       好看\n       ↳ 回复 小鹿 20:14 · 今天拍了新照片\n────────────────────────────────────────────────────────────────────────────────\n已显示最新 3 条（seq 1–3） · n 更早 · e 最新 · t 顶部\n操作: text 文本 · mixed 图文 · reply 引用 · recall 撤回 · poke 戳一戳 · n 更早\n  b 返回 · ? 帮助\n── 状态 ────────────────────────────────────────────────────────────────────────\n●私信 3   ●群 17(@2)   ●帖子 0   ●申请 4   14:22:03 在线\nAyla / 主页 / 私信 / 小鹿"
+EXPECTED_PRIVATE_80 = "=== screen 0 | 14:22:03 | /chat/c1 ===\nAyla   主页   语音   直播   帖子   桌游       搜索   我\n私信 · 小鹿   在线 · 未读 3\n────────────────────────────────────────────────────────────────────────────────\n20:14  小鹿\n       今天拍了新照片\n20:15  小鹿\n       看这个 [图片 m1] 还有这个 [图片 m2 · 已过期][视频]\n20:16  我\n       好看\n       ↳ 回复 小鹿 20:14 · 今天拍了新照片\n────────────────────────────────────────────────────────────────────────────────\n已显示最新 3 条（seq 1–3） · n 更早 · e 最新 · t 顶部\n操作: text 文本 · mixed 图文 · reply 引用 · recall 撤回 · poke 戳一戳 · n 更早\n  b 返回 · ? 帮助\n── 状态 ────────────────────────────────────────────────────────────────────────\n●私信 3   ●群 17(@2)   ●帖子 0   ●申请 4   14:22:03 在线\nAyla / 主页 / 私信 / 小鹿"
 
 def test_home_golden_100_columns() -> None:
     page = build_home(GROUPS, BADGES)
@@ -367,6 +368,103 @@ def test_private_detail_derives_peer_from_members() -> None:
     assert page.data["peer"]["id"] == "u1"
 
 
+def test_chat_uses_annotation_and_hides_raw_uuid() -> None:
+    raw_id = "5c37acf3dfaa4b1c9e2f7f0d1a2b3c4d"
+    private = {"id": "c3", "type": "private", "peer": {"id": "u2", "nickname": "小鹿"}}
+    private_messages = [
+        {
+            "id": "1",
+            "sender_id": raw_id,
+            "is_self": True,
+            "sender_name": "我",
+            "type": "text",
+            "content": "我发的",
+            "seq": 1,
+            "created_at": "2026-12-11T10:00:00+08:00",
+        },
+        {
+            "id": "2",
+            "sender_id": "u2",
+            "type": "text",
+            "content": "对方发的",
+            "seq": 2,
+            "created_at": "2026-12-11T10:01:00+08:00",
+        },
+    ]
+    text = build_private_chat(private, private_messages, BADGES, width=80).text
+    assert "我\n       我发的" in text
+    assert "小鹿\n       对方发的" in text
+    assert "5c37acf3df" not in text
+
+    group = dict(CONV_GROUP, current_user_id="u1")
+    group_messages = [
+        {
+            "id": "3",
+            "sender_id": "u1",
+            "type": "text",
+            "content": "群里的我",
+            "seq": 30,
+            "created_at": "2026-12-11T10:02:00+08:00",
+        },
+        {
+            "id": "4",
+            "sender_id": raw_id,
+            "type": "text",
+            "content": "匿名发件人",
+            "seq": 31,
+            "created_at": "2026-12-11T10:03:00+08:00",
+        },
+    ]
+    group_text = build_group_chat(group, group_messages, SUBGROUPS, BADGES, width=80).text
+    assert "我\n       群里的我" in group_text
+    assert "5c37acf3df" not in group_text
+    assert "用户\n       匿名发件人" in group_text
+
+
+def test_private_chat_dedupes_send_echo_by_id_and_seq() -> None:
+    conv = {"id": "c4", "type": "private", "peer": {"id": "u2", "nickname": "小鹿"}}
+    message = {
+        "id": "201",
+        "sender_id": "u1",
+        "type": "text",
+        "content": "只出现一次",
+        "seq": 5,
+        "created_at": "2026-12-11T10:02:00+08:00",
+    }
+    optimistic = {key: value for key, value in message.items() if key != "id"}
+    page = build_private_chat(conv, [message, dict(message), optimistic], BADGES, width=80)
+    assert page.text.count("只出现一次") == 1
+    assert page.data["message_count"] == 1
+
+
+def test_private_chat_cross_day_window_shows_dates() -> None:
+    yesterday = (datetime.now() - timedelta(days=1)).replace(
+        hour=23, minute=50, second=0, microsecond=0
+    )
+    today = datetime.now().replace(hour=0, minute=10, second=0, microsecond=0)
+    messages = [
+        {
+            "id": "301",
+            "sender_id": "u2",
+            "type": "text",
+            "content": "昨天",
+            "seq": 1,
+            "created_at": yesterday.isoformat(),
+        },
+        {
+            "id": "302",
+            "sender_id": "u1",
+            "type": "text",
+            "content": "今天",
+            "seq": 2,
+            "created_at": today.isoformat(),
+        },
+    ]
+    text = build_private_chat(CONV_PRIVATE, messages, BADGES, width=80).text
+    assert format_clock_with_date(yesterday.isoformat(), always_date=True) in text
+    assert format_clock_with_date(today.isoformat(), always_date=True) in text
+
+
 def test_group_subgroups_mentions_and_special_messages() -> None:
     page = build_group_chat(CONV_GROUP, MESSAGES_GROUP, SUBGROUPS, BADGES)
     assert page.route == "/group/g1/chat"
@@ -425,7 +523,19 @@ def test_messages_center_and_empty_states() -> None:
     assert "消息中心 · 私信" in page.text
     assert page.data["tab_line"] == "消息  [私信] 好友 认证"
     assert "★● 小鹿" in page.text
+    # Conversation rows expose copyable references; the old "1." dotted prefix
+    # cannot be copied to `m open <用户id>` without picking up the dot.
+    assert "[私信 c1]" in page.text and "[私信 c2]" in page.text
+    assert "c1. " not in page.text and "c2. " not in page.text
+    # Both previews are on different days, so the window must carry dates.
+    assert "12-03 20:15" in page.text
+    assert "--:--" not in page.text
     assert "暂无会话" not in page.text
+
+    empty_last = build_messages([{"id": "c3", "type": "group", "title": "空群会话"}], BADGES)
+    assert "[群 c3]" in empty_last.text
+    assert "暂无消息" in empty_last.text
+    assert "--:--" not in empty_last.text
 
     assert "暂无会话" in build_messages([], BADGES).text
     assert "还没有加入群聊" in build_home([], BADGES).text

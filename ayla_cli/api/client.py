@@ -11,6 +11,7 @@ Secrets (token, signed URLs) are never logged by this module.
 """
 from __future__ import annotations
 
+import os
 import threading
 from pathlib import Path
 from typing import Any
@@ -29,6 +30,42 @@ from .posts import PostsAPI
 from .search import SearchAPI
 from .users import UsersAPI
 from .voice import VoiceAPI
+
+
+def _normalise_no_proxy_env() -> None:
+    """Rewrite bracketed IPv6 NO_PROXY entries into httpx-safe form.
+
+    Some Windows shells export entries such as [::1] in NO_PROXY. httpx
+    parses the trailing ":1]" as an invalid port and raises httpx.InvalidURL
+    while constructing any client, which would break every network entry
+    point before a request is made. Stripping the brackets keeps exactly the
+    same bypass host in the standard ::1 form.
+
+    The helper is idempotent and runs both at import time and at the start of
+    AylaClient.__init__ so a process that mutates the environment later is
+    still protected.
+    """
+    for key in ("NO_PROXY", "no_proxy"):
+        value = os.environ.get(key)
+        if not value:
+            continue
+        items: list[str] = []
+        changed = False
+        for raw in value.split(","):
+            item = raw.strip()
+            if not item:
+                continue
+            if item.startswith("[") and item.endswith("]"):
+                item = item[1:-1]
+                changed = True
+            items.append(item)
+        if changed:
+            os.environ[key] = ",".join(items)
+
+
+# Protect every import path that builds an AylaClient (including test fixtures
+# that construct clients with a mocked transport).
+_normalise_no_proxy_env()
 
 
 class AylaClient(
@@ -56,6 +93,9 @@ class AylaClient(
         timeout: float = 15.0,
         session_store: SessionStore | None = None,
     ) -> None:
+        # A later env mutation (tests, plugin host) must not reach httpx with a
+        # malformed bracketed IPv6 NO_PROXY entry.
+        _normalise_no_proxy_env()
         base = str(base_url or get_base_url()).rstrip("/")
         if base.endswith(self.API_PREFIX):
             self.api_base = base

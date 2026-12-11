@@ -12,6 +12,7 @@ from .common import (
     as_text,
     conversation_title,
     format_clock,
+    format_clock_with_date,
     make_page,
     message_block,
     page_location,
@@ -179,11 +180,193 @@ def _message_body(
     return ["（空消息）"]
 
 
+def _current_user_id(conv: dict[str, Any]) -> str | None:
+    """Best-effort id of the current user, used for message direction marks.
+
+    Runtime pages may attach ``current_user_id``/``current_user``; otherwise
+    private chats infer direction from the peer (see :func:`_message_is_self`).
+    """
+    for key in ("current_user_id", "me_id", "self_id"):
+        value = as_text(conv.get(key)).strip()
+        if value:
+            return value
+    current = conv.get("current_user")
+    if isinstance(current, dict):
+        value = as_text(current.get("id") or current.get("user_id")).strip()
+        if value:
+            return value
+    elif current is not None:
+        value = as_text(current).strip()
+        if value:
+            return value
+    return None
+
+
+def _sender_user_id(message: dict[str, Any]) -> str | None:
+    sender = message.get("sender")
+    sender_id = message.get("sender_id")
+    if sender_id is None and isinstance(sender, dict):
+        sender_id = sender.get("id")
+    return as_text(sender_id).strip() or None
+
+
+def _looks_like_uuid(value: str) -> bool:
+    """True for raw user ids (with or without dashes), which must not be shown."""
+    compact = value.strip().replace("-", "")
+    return len(compact) >= 12 and all(char in "0123456789abcdefABCDEF" for char in compact)
+
+
+def _display_sender(message: dict[str, Any], users: dict[str, dict[str, Any]]) -> str:
+    """Display name for a chat row, preferring runtime annotations over raw ids."""
+    annotated = as_text(message.get("sender_name")).strip()
+    if annotated and annotated not in ("我", "用户"):
+        return "用户" if _looks_like_uuid(annotated) else annotated
+    name = sender_name(message, users)
+    if _looks_like_uuid(name):
+        return "用户"
+    return name
+
+
+def _message_is_self(
+    message: dict[str, Any], conv: dict[str, Any], self_id: str | None
+) -> bool:
+    """Whether a chat row was sent by the current user ("我")."""
+    flag = message.get("is_self")
+    if flag is None:
+        flag = message.get("mine")
+    if isinstance(flag, bool):
+        return flag
+    if flag is not None:
+        flag_text = as_text(flag).strip().lower()
+        if flag_text in ("1", "true", "yes", "self", "me"):
+            return True
+        if flag_text in ("0", "false", "no"):
+            return False
+    if as_text(message.get("direction")).strip().lower() in (
+        "out",
+        "sent",
+        "self",
+        "mine",
+        "me",
+        "outgoing",
+        "outbound",
+    ):
+        return True
+    sender = message.get("sender")
+    if isinstance(sender, dict) and (sender.get("is_me") is True or sender.get("is_self") is True):
+        return True
+    if as_text(message.get("sender_name")).strip() == "我":
+        return True
+    sender_id = _sender_user_id(message)
+    if sender_id is None:
+        return False
+    if self_id:
+        return sender_id == self_id
+    if as_text(conv.get("type")) != "private":
+        # Group/other conversations need an explicit current user id from the
+        # runtime; guessing from the owner role would mark the wrong sender.
+        return False
+    # Private chats have exactly one peer: anyone else is the current user.
+    peer = _peer(conv)
+    peer_id = as_text((peer or {}).get("id")).strip()
+    return bool(peer_id) and sender_id != peer_id
+
+
+def _echo_key(message: dict[str, Any]) -> tuple[str, str, str, str]:
+    return (
+        _sender_user_id(message) or "",
+        as_text(message.get("type") or "text"),
+        as_text(message.get("content")),
+        as_text(message.get("created_at")),
+    )
+
+
+def _dedupe_self_echo(
+    messages: list[dict[str, Any]], conv: dict[str, Any], self_id: str | None
+) -> list[dict[str, Any]]:
+    """Drop duplicate copies of my own message in the visible window.
+
+    Sending can put the local send response, the history snapshot and the WS
+    echo in the same window.  Every row is identified by ``id`` first and by
+    ``seq`` second (matching runtime ``_merge_messages``); an optimistic copy
+    without a server id/seq is dropped when a completed row with the same
+    author/type/body/time already exists.
+    """
+    completed = {
+        _echo_key(message)
+        for message in messages
+        if message.get("seq") is not None and _message_is_self(message, conv, self_id)
+    }
+    result: list[dict[str, Any]] = []
+    index_by_id: dict[str, int] = {}
+    index_by_seq: dict[int, int] = {}
+    for message in messages:
+        message_id = as_text(message.get("id")).strip()
+        seq_raw = message.get("seq")
+        seq_key = None if seq_raw is None or as_text(seq_raw).strip() == "" else as_int(seq_raw)
+        mine = _message_is_self(message, conv, self_id)
+        if message_id and message_id in index_by_id:
+            # The same server id reached the page twice (send response, history
+            # or WS echo); keep one row and merge in whichever fields it has.
+            existing_index = index_by_id[message_id]
+            existing = result[existing_index]
+            merged = dict(existing)
+            for key, value in message.items():
+                if value not in (None, "", [], {}):
+                    merged[key] = value
+            result[existing_index] = merged
+            seq_key = merged.get("seq")
+            seq_value = (
+                None
+                if seq_key is None or as_text(seq_key).strip() == ""
+                else as_int(seq_key)
+            )
+            if seq_value is not None:
+                index_by_seq[seq_value] = existing_index
+            continue
+        existing_index = index_by_seq.get(seq_key) if seq_key is not None else None
+        if existing_index is not None:
+            existing = result[existing_index]
+            merged = dict(existing)
+            for key, value in message.items():
+                if value not in (None, "", [], {}):
+                    merged[key] = value
+            if mine and not _message_is_self(existing, conv, self_id):
+                merged.update(message)
+            result[existing_index] = merged
+            if message_id and not as_text(existing.get("id")).strip():
+                index_by_id[message_id] = existing_index
+            continue
+        if completed and seq_key is None and mine and _echo_key(message) in completed:
+            continue
+        result.append(message)
+        if message_id:
+            index_by_id[message_id] = len(result) - 1
+        if seq_key is not None:
+            index_by_seq[seq_key] = len(result) - 1
+    return result
+
+
+def _spans_days(messages: list[dict[str, Any]]) -> bool:
+    """True when the window crosses a day boundary, so dates must be shown."""
+    days: set[str] = set()
+    for message in messages:
+        stamped = format_clock_with_date(message.get("created_at"))
+        if not stamped:
+            continue
+        days.add(stamped.split(" ")[0] if " " in stamped else "today")
+        if len(days) > 1:
+            return True
+    return False
+
+
 def _quote_text(
     message: dict[str, Any],
     by_id: dict[str, dict[str, Any]],
     by_seq: dict[int, dict[str, Any]],
     users: dict[str, dict[str, Any]],
+    *,
+    with_date: bool = False,
 ) -> str | None:
     reply_to = message.get("reply_to")
     reply_to_seq = message.get("reply_to_seq")
@@ -191,8 +374,12 @@ def _quote_text(
     if target is None and reply_to_seq is not None:
         target = by_seq.get(as_int(reply_to_seq))
     if target is not None:
-        name = sender_name(target, users)
-        time_text = format_clock(target.get("created_at"))
+        name = _display_sender(target, users)
+        time_text = (
+            format_clock_with_date(target.get("created_at"), always_date=True)
+            if with_date
+            else format_clock(target.get("created_at"))
+        )
         preview = truncate_display(preview_for_message(target, users), 48)
         return f"回复 {name} {time_text} · {preview}"
     if reply_to_seq is not None:
@@ -207,6 +394,11 @@ def _message_blocks(
     conv: dict[str, Any],
     media: MediaCollector,
 ) -> list[dict[str, Any]]:
+    conv = dict(conv or {})
+    messages = [dict(message or {}) for message in messages]
+    self_id = _current_user_id(conv)
+    messages = _dedupe_self_echo(messages, conv, self_id)
+    spans_days = _spans_days(messages)
     users = user_index(conv, messages)
     by_id = {as_text(message.get("id")): message for message in messages if message.get("id") is not None}
     by_seq: dict[int, dict[str, Any]] = {}
@@ -216,10 +408,19 @@ def _message_blocks(
 
     blocks: list[dict[str, Any]] = []
     for message in messages:
-        message = dict(message or {})
-        time_text = format_clock(message.get("created_at"))
+        raw_time = message.get("created_at")
+        time_text = (
+            format_clock_with_date(raw_time, always_date=True)
+            if spans_days
+            else format_clock(raw_time)
+        )
         message_type = as_text(message.get("type") or "text")
-        sender = sender_name(message, users)
+        mine = _message_is_self(message, conv, self_id)
+        sender = _display_sender(message, users)
+        if mine:
+            # Direction mark only: raw ids are not names and repeating my
+            # nickname on every row is noise.
+            sender = "我"
 
         if message_type == "system":
             blocks.append(text_block(f"{time_text}  · {as_text(message.get('content')) or '[系统消息]'}"))
@@ -231,13 +432,14 @@ def _message_blocks(
         body_lines = _message_body(message, media, users)
         quote = None
         if as_text(message.get("status")) != "recalled":
-            quote = _quote_text(message, by_id, by_seq, users)
+            quote = _quote_text(message, by_id, by_seq, users, with_date=spans_days)
         blocks.append(
             message_block(
                 time_text=time_text,
                 sender=sender,
                 body_lines=body_lines,
                 quote=quote,
+                mine=mine,
             )
         )
     return blocks
@@ -358,7 +560,9 @@ def build_group_chat(
     subgroups = [dict(item or {}) for item in (subgroups or [])]
     active = _active_subgroup(conv, subgroups)
     visible_messages = _messages_for_subgroup(messages, active)
-    window = select_message_window(visible_messages)
+    window = select_message_window(
+        _dedupe_self_echo(visible_messages, conv, _current_user_id(conv))
+    )
     status = page_status(badges)
     if "post_unread" not in (badges or {}) and "post_unread_count" not in (badges or {}):
         status.post_unread = as_int(conv.get("post_unread_count"))
@@ -511,7 +715,9 @@ def build_private_chat(
     """Build a one-to-one private chat page (latest 20 messages by default)."""
     width = max(20, int(width or config.DEFAULT_WIDTH))
     conv = dict(conv or {})
-    window = select_message_window(messages)
+    window = select_message_window(
+        _dedupe_self_echo(messages, conv, _current_user_id(conv))
+    )
     media = MediaCollector()
     blocks = _message_blocks(window, conv, media)
 

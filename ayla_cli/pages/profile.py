@@ -6,7 +6,7 @@ from typing import Any
 from .. import config
 from ..models import Page
 from ..render.text import compose_page_text
-from .common import as_int, as_text, make_page, page_location, page_status, text_block, truncate_display
+from .common import MediaCollector, as_int, as_text, make_page, page_location, page_status, text_block, truncate_display
 from .posts import clean_line, display_name, format_date, format_when
 
 NAV = "Ayla   主页   语音   直播   帖子   桌游       搜索   [我]"
@@ -58,7 +58,9 @@ def _normalize_content(content: Any) -> tuple[list[dict[str, Any]], dict[str, An
 def _post_content_row(index: int, post: dict[str, Any], width: int) -> list[dict[str, Any]]:
     title = as_text(post.get("title")).strip()
     fallback = truncate_display(clean_line(post.get("body")), max(10, width - 12))
-    lines = [text_block(f"{index:>2}. {title or fallback}")]
+    post_id = as_text(post.get("id") or post.get("post_id")).strip()
+    label = f"[帖子 {post_id}]" if post_id else f"{index:>2}."
+    lines = [text_block(f"{label} {title or fallback}")]
     body = clean_line(post.get("body"))
     if title and body:
         lines.append(text_block(truncate_display(body, max(10, width - 8)), indent="    "))
@@ -119,16 +121,33 @@ def build_profile(
 
     name = display_name(user, "我")
     username = as_text(user.get("username"))
-    header = [f"我 · {name}" + (f" · @{username}" if username else ""), f"{_presence(user)} · 状态：{_status_label(user)}"]
+    user_id = as_text(user.get("short_id") or user.get("username") or user.get("id"))
+    header = [
+        f"我 · {name}" + (f" · @{username}" if username else ""),
+        f"账号在线状态（后端 presence）：{_presence(user)} · 自定义状态：{_status_label(user)}",
+    ]
 
     email = as_text(user.get("email")).strip()
     avatar_url = as_text(user.get("avatar")).strip()
+    avatar_media = MediaCollector()
+    avatar_marker = ""
+    if avatar_url:
+        # Avatar is a media URL; expose both a copyable URL and an image
+        # attachment so the model can verify what it actually set.
+        media_id = ""
+        marker = "/media/"
+        if marker in avatar_url:
+            tail = avatar_url.split(marker, 1)[1]
+            media_id = tail.split("/", 1)[0]
+        avatar_marker = avatar_media.image(media_id or avatar_url, {"url": avatar_url, "status": "ready"})
     show_content = bool(user.get("show_content"))
 
     blocks: list[dict[str, Any]] = [
+        text_block(f"用户 ID: [{user_id or '未知'}]  （可复制；m open {user_id or '<用户id>'} 可打开私信）"),
+        text_block(f"昵称: {name}" + (f" · @{username}" if username else "")),
         text_block("个性签名: " + (clean_line(user.get("signature")) or "未填写")),
         text_block("加入于: " + format_date(user.get("date_joined"))),
-        text_block("头像: " + ("已设置" if avatar_url else "未设置")),
+        text_block("头像: " + (f"[avatar] {avatar_url} {avatar_marker}".rstrip() if avatar_url else "未设置")),
         text_block(""),
         text_block("向他人展示内容: " + ("开启 (true)" if show_content else "关闭 (false)")),
         text_block("隐私: 邮箱 " + (email or "未绑定") + " · 更换需邮箱验证"),
@@ -146,7 +165,9 @@ def build_profile(
         "b 返回",
         "? 帮助",
     ]
-    footer: list[str] = []
+    footer: list[str] = [
+        "说明：底部状态栏「在线」表示 CLI 与服务器连接正常；账号在线状态以上方为准。"
+    ]
     data = {
         "user": user,
         "content": {"posts": posts, "live": live, "voice": voice},
@@ -164,6 +185,7 @@ def build_profile(
         actions=actions,
         data=data,
         blocks=blocks,
+        media=avatar_media.media,
         rev=rev,
         loading=loading,
         error=error,
@@ -177,32 +199,55 @@ def build_profile_editor(
     badges: dict[str, Any] | None = None,
     width: int = 100,
     *,
+    values: dict[str, Any] | None = None,
     error: str | None = None,
     rev: int = 0,
 ) -> Page:
-    """My-profile edit form with clear, supported submit syntax."""
+    """My-profile edit form with clear, supported submit syntax.
+
+    ``values`` keeps a failed draft visible instead of dropping what the user
+    already typed (the built-in user snapshot supplies the untouched fields).
+    """
     width = max(20, int(width or config.DEFAULT_WIDTH))
     user = dict(user or {})
+    draft = dict(values or {})
+    merged = dict(user)
+    for key, value in draft.items():
+        if value not in (None, ""):
+            merged[key] = value
+    if draft.get("bio") not in (None, "") and not draft.get("signature"):
+        merged["signature"] = draft["bio"]
+    user = merged
     status = page_status(badges or {})
 
     nickname = as_text(user.get("nickname"))
     username = as_text(user.get("username"))
     signature = clean_line(user.get("signature"))
+    avatar_url = as_text(user.get("avatar")).strip()
 
     blocks: list[dict[str, Any]] = [
         text_block("昵称: " + (nickname or "（未设置）")),
         text_block("用户名: @" + (username or "-")),
         text_block("个性签名 (signature): " + (signature or "（未设置）")),
+        text_block("当前头像: " + (f"[avatar] {avatar_url}" if avatar_url else "未设置")),
         text_block("在线状态: " + _status_label(user)),
         text_block("向他人展示内容: " + ("开启 (true)" if user.get("show_content") else "关闭 (false)")),
         text_block(""),
-        text_block("字段：昵称 / 个性签名（signature）。", indent="  "),
+        text_block("字段：昵称 / 个性签名（signature）/ 头像（avatar）。", indent="  "),
         text_block("提交：me edit --nickname <昵称> --bio <签名> --avatar <URL> | --avatar-image <路径>", indent="  "),
-        text_block("说明：--bio 会映射到后端 signature 字段。", indent="  "),
+        text_block("说明：--bio 会映射到后端 signature 字段；--avatar-image 接受本地图片路径，会先上传。", indent="  "),
         text_block("状态：me status <自动|离开|勿扰|隐身>", indent="  "),
     ]
 
-    actions = ["me edit", "me status", "b 返回", "? 帮助"]
+    actions = [
+        "me edit",
+        "me edit --nickname <昵称> --bio <签名>",
+        "me edit --avatar <URL>",
+        "me edit --avatar-image <路径>",
+        "me status",
+        "b 取消",
+        "? 帮助",
+    ]
     data = {
         "view": "profile_edit",
         "user": user,

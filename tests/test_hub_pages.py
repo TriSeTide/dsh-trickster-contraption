@@ -604,8 +604,9 @@ def test_create_pages_expose_real_fields_and_short_actions() -> None:
     assert "名称（必填）: 深夜电台" in voice.text
     assert "可见范围: 好友" in voice.text
     assert "可见群: 星海旅团" in voice.text
-    assert "提交: v create <名称>" in voice.text
+    assert "提交: v create --name <名称> --visibility public|friends|group" in voice.text
     assert "v create" in voice.actions
+    assert "v create --name <名称>" in voice.actions
 
     empty_voice = build_voice_create({}, BADGES)
     assert "名称（必填）: （未填写）" in empty_voice.text
@@ -632,13 +633,25 @@ def test_create_pages_expose_real_fields_and_short_actions() -> None:
     assert "房间名（必填）: 狼人杀" in game.text
     assert "可见范围: 群可见" in game.text
     assert "可见群: g1" in game.text
-    assert "提交: g create <名称>" in game.text
+    assert "提交: g create --name <名称> --visibility public|friends|group" in game.text
     assert "g create" in game.actions
+    assert "g create --name <名称>" in game.actions
 
-    for page in (voice, empty_voice, live, game):
+    group_voice = build_voice_create(
+        {"name": "群聊房", "visibility": "group"}, BADGES
+    )
+    assert "群可见必填，当前缺失" in group_voice.text
+    assert "可见范围=群可见时必须填写 --group" in group_voice.text
+    group_game = build_game_create(
+        {"name": "群桌游", "visibility": "group"}, BADGES
+    )
+    assert "群可见必填，当前缺失" in group_game.text
+    assert "可见范围=群可见时必须填写 --group" in group_game.text
+
+    for page in (voice, empty_voice, live, game, group_voice, group_game):
         for action in page.actions:
             assert not action.startswith("/"), action
-            assert "--" not in action, action
+            assert "  " not in action, action
         _assert_fits(page, 100)
         _assert_fits(page, 80)
 
@@ -787,7 +800,10 @@ def test_all_hub_pages_fit_width_and_use_bare_actions() -> None:
         for action in page.actions:
             assert not action.startswith("/"), action
             assert "  " not in action, action
-            assert "--" not in action, action
+            if page.data.get("view") not in ("voice_create", "game_create"):
+                # Destructive commands surface a second-confirm variant;
+                # other actions stay bare command words.
+                assert "--" not in action or action.endswith(" --yes"), action
             assert len(action) <= 24, action
         _assert_fits(page, 100)
         _assert_fits(page, 80)

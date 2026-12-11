@@ -8,5 +8,6 @@ node_modules/
 *.tsbuildinfo
 .vite/
 dist/
-build/pyinstaller/
+.pyinstaller/
 .pnpm-install.log
+tmp/

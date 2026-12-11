@@ -26,6 +26,7 @@ from .common import (
     conversation_title,
     format_clock,
     make_page,
+    object_ref,
     page_location,
     page_status,
     text_block,
@@ -144,19 +145,19 @@ def _meta_line(parts: Iterable[Any]) -> str:
 
 def _voice_row(index: int, room: dict[str, Any], width: int) -> str:
     name = as_text(room.get("name")) or "未命名语音房"
-    key = as_text(room.get("id")) or str(index)
+    key = as_text(room.get("id"))
     count = as_int(room.get("member_count"))
     mine = " · 我在" if room.get("mine") else ""
     visibility = {"public": "公开", "friends": "好友", "group": "群内"}.get(
         as_text(room.get("visibility")), ""
     )
-    line = f"{key:>2}. {name}{mine}   {_meta_line([f'{count} 人', '房主 ' + _owner_name(room), visibility])}"
+    line = f"{object_ref('语音房', key, index)} {name}{mine}   {_meta_line([f'{count} 人', '房主 ' + _owner_name(room), visibility])}"
     return truncate_display(line, max(20, width))
 
 
 def _live_row(index: int, room: dict[str, Any], width: int) -> str:
     title = as_text(room.get("title")) or "未命名直播间"
-    key = as_text(room.get("id")) or str(index)
+    key = as_text(room.get("id"))
     status = _LIVE_LABELS.get(as_text(room.get("status")), as_text(room.get("status")) or "未知")
     viewer = room.get("viewer_count")
     bits = [status, "主播 " + _owner_name(room)]
@@ -164,13 +165,13 @@ def _live_row(index: int, room: dict[str, Any], width: int) -> str:
         bits.append(f"观看 {as_int(viewer)}")
     if room.get("started_at"):
         bits.append("开播 " + format_clock(room.get("started_at")))
-    line = f"{key:>2}. {title}   {_meta_line(bits)}"
+    line = f"{object_ref('直播', key, index)} {title}   {_meta_line(bits)}"
     return truncate_display(line, max(20, width))
 
 
 def _post_row(index: int, post: dict[str, Any], width: int) -> str:
     dot = "○" if post.get("is_viewed") else "●"
-    key = as_text(post.get("id")) or str(index)
+    key = as_text(post.get("id"))
     title = as_text(post.get("title")).strip()
     body = as_text(post.get("body")).strip().replace("\n", " ")
     label = title or body or "（无标题）"
@@ -180,13 +181,13 @@ def _post_row(index: int, post: dict[str, Any], width: int) -> str:
         f"浏览 {as_int(post.get('view_count'))}",
         format_clock(post.get("created_at")),
     ]
-    line = f"{key:>2}. {dot} {label}   {_meta_line(bits)}"
+    line = f"{object_ref('帖子', key, index)} {dot} {label}   {_meta_line(bits)}"
     return truncate_display(line, max(20, width))
 
 
 def _game_row(index: int, room: dict[str, Any], width: int) -> str:
     name = as_text(room.get("name")) or "未命名桌游室"
-    key = as_text(room.get("id")) or str(index)
+    key = as_text(room.get("id"))
     status = _GAME_LABELS.get(as_text(room.get("status")), as_text(room.get("status")) or "未知")
     bits = [
         status,
@@ -194,7 +195,7 @@ def _game_row(index: int, room: dict[str, Any], width: int) -> str:
         f"{as_int(room.get('member_count'))} 人",
         as_text(room.get("game_type")) or "boardgame",
     ]
-    line = f"{key:>2}. {name}   {_meta_line(bits)}"
+    line = f"{object_ref('桌游房', key, index)} {name}   {_meta_line(bits)}"
     return truncate_display(line, max(20, width))
 
 
@@ -447,8 +448,8 @@ def _member_rows(members: list[dict[str, Any]], width: int) -> list[dict[str, An
         name = user_display_name(user, "未知成员")
         role = _ROLE_LABELS.get(as_text((member or {}).get("role")), "成员")
         online = "在线" if (user or {}).get("online") else "离线"
-        key = as_text(user.get("short_id") or user.get("id")) or str(index)
-        line = f"{key:>2}. {name} · {role} · {online}"
+        key = as_text(user.get("short_id") or user.get("id"))
+        line = f"{object_ref('用户', key, index)} {name} · {role} · {online}"
         blocks.append(text_block(truncate_display(line, max(20, width))))
     return blocks
 
@@ -502,8 +503,8 @@ def _info_scene(
                 flags.append("默认组")
             if subgroup.get("muted"):
                 flags.append("禁言")
-            key = as_text(subgroup.get("id")) or str(index)
-            blocks.append(text_block(truncate_display(f"{key:>2}. {name}   {' · '.join(flags)}".rstrip(), max(20, width))))
+            key = as_text(subgroup.get("id"))
+            blocks.append(text_block(truncate_display(f"{object_ref('子群', key, index)} {name}   {' · '.join(flags)}".rstrip(), max(20, width))))
     blocks.append(text_block(""))
     blocks.append(text_block(f"成员（{member_count}）"))
     if members:
@@ -514,8 +515,23 @@ def _info_scene(
         blocks.append(text_block(f"成员名单暂不可用（共 {member_count} 人）"))
     else:
         blocks.append(text_block("暂无成员"))
-    footer = [f"成员 {member_count} · 子群 {len(subgroups)} · 群公告与设置只读"]
-    actions = ["gr open <群id> chat", "r 刷新", "b 返回"]
+    role_key = as_text(merged.get("my_role")).strip().lower()
+    blocks.append(text_block(""))
+    blocks.append(text_block("退出群：gr leave（需二次确认，确认后 gr leave --yes）"))
+    if role_key in ("owner", "admin"):
+        blocks.append(text_block("成员管理：gr kick <用户id> · gr role <用户id> <角色>（需二次确认）"))
+    if role_key == "owner":
+        blocks.append(text_block("群主操作：gr transfer <用户id> · gr dissolve <群id>（需二次确认）"))
+    footer = [
+        f"成员 {member_count} · 子群 {len(subgroups)} · 群公告与设置只读",
+        "本人身份只显示可用操作；不可用命令不应出现在动作行",
+    ]
+    actions = ["gr open <群id> chat"]
+    if role_key in ("owner", "admin"):
+        actions.extend(["gr kick <用户id> --yes", "gr role <用户id> <角色>"])
+    if role_key == "owner":
+        actions.extend(["gr transfer <用户id> --yes", "gr dissolve <群id> --yes"])
+    actions.extend(["gr leave --yes", "r 刷新", "b 返回"])
     return _scene_shell(
         merged, "info", badges, width=width,
         subheader=[f"群资料 · {title}"],

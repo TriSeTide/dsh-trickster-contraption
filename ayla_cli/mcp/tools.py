@@ -22,6 +22,8 @@ TOOL_READ = "ayla_read"
 DEFAULT_TIMEOUT_MS = 15000
 MIN_TIMEOUT_MS = 100
 MAX_TIMEOUT_MS = 60000
+# Keep a failed-image placeholder readable inside the page text block.
+MAX_IMAGE_ERROR_CHARS = 240
 
 TOOLS: list[dict[str, Any]] = [
     {
@@ -154,11 +156,18 @@ def _media_ref_dict(media: Any) -> dict[str, Any]:
     }
 
 
-def with_image_placeholders(text: str, page: Page, failed_refs: set[str]) -> str:
+def with_image_placeholders(
+    text: str,
+    page: Page,
+    failed_refs: set[str],
+    errors: dict[str, str] | None = None,
+) -> str:
     """Replace image markers for failed/expired media with readable placeholders.
 
     Only applies to the text block; page.text keeps the original markers so the
-    structured media map still lines up with the text.
+    structured media map still lines up with the text. ``errors`` (page ref ->
+    reason) is folded into the placeholder so the model sees why an image is
+    missing and what to do next instead of a bare "加载失败".
     """
     labels: dict[str, str] = {}
     for media in page.media:
@@ -167,7 +176,10 @@ def with_image_placeholders(text: str, page: Page, failed_refs: set[str]) -> str
         if media.status == "expired":
             labels[media.ref] = "已过期"
         elif media.ref in failed_refs:
-            labels[media.ref] = "加载失败"
+            reason = (errors or {}).get(media.ref, "").strip()
+            if len(reason) > MAX_IMAGE_ERROR_CHARS:
+                reason = reason[:MAX_IMAGE_ERROR_CHARS] + "…"
+            labels[media.ref] = f"加载失败：{reason}" if reason else "加载失败"
     if not labels:
         return text
     for ref, label in labels.items():
@@ -375,7 +387,9 @@ class ToolService:
 
         image_result = self.images.collect(page) if self.images is not None else ImageResult()
         text = self.render_page(page)
-        text = with_image_placeholders(text, page, image_result.failed_refs)
+        text = with_image_placeholders(
+            text, page, image_result.failed_refs, image_result.errors
+        )
 
         content: list[dict[str, Any]] = [{"type": "text", "text": text}]
         for attachment in image_result.attachments:
@@ -409,6 +423,10 @@ class ToolService:
                         "bytes": attachment.bytes_size,
                     }
                 )
+            elif media.ref in image_result.failed_refs:
+                reason = image_result.errors.get(media.ref)
+                if reason:
+                    entry["error"] = reason
             media_entries.append(entry)
 
         structured = sanitize_secrets(

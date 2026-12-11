@@ -1,18 +1,26 @@
 $ErrorActionPreference = "Stop"
 
+# Developer install: create a local venv and install the CLI in editable mode.
+# npm users do not need this script; the platform subpackage already carries a
+# prebuilt ayla executable.
+#
+# ASCII-only on purpose: Windows PowerShell 5.1 reads BOM-less UTF-8 as ANSI and
+# mangles non-ASCII strings.
+
 $Root = Split-Path -Parent $PSScriptRoot
 $Python = if ($env:PYTHON) { $env:PYTHON } else { "py" }
 $Venv = Join-Path $Root ".venv"
 
 if (Get-Command pipx -ErrorAction SilentlyContinue) {
-  Write-Host "使用 pipx 安装..."
+  Write-Host "Installing with pipx..."
   pipx install --force $Root
-  Write-Host "安装完成：$(Get-Command ayla | Select-Object -ExpandProperty Source)"
+  Write-Host "Installed: $((Get-Command ayla).Source)"
   exit 0
 }
 
-Write-Host "创建 venv：$Venv"
+Write-Host "Creating venv: $Venv"
 & $Python -m venv $Venv
+if ($LASTEXITCODE -ne 0) { throw "venv creation failed" }
 & (Join-Path $Venv "Scripts/python.exe") -m pip install --upgrade pip
 & (Join-Path $Venv "Scripts/python.exe") -m pip install -e $Root
 
@@ -24,8 +32,8 @@ $Content = "@echo off" + [Environment]::NewLine + '"' + $Exe + '" %*' + [Environ
 Set-Content -Path $Cmd -Value $Content -Encoding ASCII
 
 Write-Host ""
-Write-Host "已创建：$Cmd"
-Write-Host "请把 $Bin 加入 PATH："
-Write-Host "  setx PATH \"$Bin;%PATH%\""
-Write-Host "然后重新打开终端，执行：ayla --help"
-Write-Host "首次使用：ayla login --base-url https://<server>/api/v1"
+Write-Host "Created: $Cmd"
+Write-Host "Add this directory to PATH:"
+Write-Host ('  setx PATH "' + $Bin + ';%PATH%"')
+Write-Host "Then open a new terminal and run: ayla --help"
+Write-Host "First use: ayla login --base-url https://<server>/api/v1"

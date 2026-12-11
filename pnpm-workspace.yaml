@@ -1,0 +1,17 @@
+# Single-package workspace. Every @deepseek-ai/* dependency resolves from npm at
+# the versions in package.json; nothing links into a vendored harness checkout.
+packages:
+  - .
+
+nodeLinker: hoisted
+autoInstallPeers: false
+# Scripts must not re-run dependency resolution: the publish pipeline runs an
+# explicit install first, and a re-verify inside typecheck/test wastes minutes.
+verifyDepsBeforeRun: false
+
+allowBuilds:
+  esbuild: true
+  protobufjs: true
+  koffi: false
+  node-pty: false
+  "@deepseek-ai/dsh-subprocess-local": false

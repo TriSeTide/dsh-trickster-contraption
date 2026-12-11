@@ -427,6 +427,130 @@ def test_upload_image_rejects_non_image(tmp_path):
 
 
 # ---------------------------------------------------------------------------
+# Media download
+# ---------------------------------------------------------------------------
+def test_download_media_uses_authenticated_backend_route(tmp_path):
+    seed_session(tmp_path)
+    jpeg = b"\xff\xd8\xff" + b"thumbnail-bytes"
+    seen = []
+
+    def handler(request: httpx.Request):
+        seen.append((request.method, request.url.path, request.headers.get("authorization")))
+        if request.method == "GET" and request.url.path == "/api/v1/media/m1/thumbnail":
+            return httpx.Response(200, content=jpeg, headers={"content-type": "image/jpeg"})
+        return httpx.Response(500, json={"detail": f"unexpected {request.url}"})
+
+    with make_client(tmp_path, handler) as client:
+        assert client.download_media("m1", variant="thumb") == jpeg
+
+    assert seen == [("GET", "/api/v1/media/m1/thumbnail", "Bearer a1")]
+
+
+def test_download_media_falls_back_from_thumbnail_to_content(tmp_path):
+    seed_session(tmp_path)
+    png = b"\x89PNG\r\n\x1a\n" + b"original-bytes"
+    paths = []
+
+    def handler(request: httpx.Request):
+        paths.append(request.url.path)
+        if request.url.path == "/api/v1/media/m1/thumbnail":
+            return httpx.Response(404, json={"detail": "no thumbnail"})
+        if request.url.path == "/api/v1/media/m1/content":
+            return httpx.Response(200, content=png, headers={"content-type": "image/png"})
+        return httpx.Response(500, json={"detail": "unexpected"})
+
+    with make_client(tmp_path, handler) as client:
+        assert client.download_media("m1", variant="thumb") == png
+
+    assert paths == ["/api/v1/media/m1/thumbnail", "/api/v1/media/m1/content"]
+
+
+def test_download_media_original_variant_skips_thumbnail(tmp_path):
+    seed_session(tmp_path)
+    png = b"\x89PNG\r\n\x1a\n" + b"only-original"
+    paths = []
+
+    def handler(request: httpx.Request):
+        paths.append(request.url.path)
+        if request.url.path == "/api/v1/media/m1/content":
+            return httpx.Response(200, content=png)
+        return httpx.Response(404, json={"detail": "no thumbnail route"})
+
+    with make_client(tmp_path, handler) as client:
+        assert client.download_media("m1", variant="original") == png
+
+    assert paths == ["/api/v1/media/m1/content"]
+
+
+def test_download_media_falls_back_to_presigned_url(tmp_path):
+    seed_session(tmp_path)
+    png = b"\x89PNG\r\n\x1a\n" + b"storage-bytes"
+    seen = []
+
+    def handler(request: httpx.Request):
+        seen.append((request.url.host, request.url.path, request.headers.get("authorization")))
+        if request.url.path == "/api/v1/media/m1/thumbnail":
+            return httpx.Response(404, json={"detail": "route missing"})
+        if request.url.path == "/api/v1/media/m1/content":
+            return httpx.Response(404, json={"detail": "route missing"})
+        if request.url.path == "/api/v1/media/m1:sign":
+            return httpx.Response(200, json={"url": "http://storage.test/bucket/thumb.png"})
+        if request.url.host == "storage.test" and request.url.path == "/bucket/thumb.png":
+            return httpx.Response(200, content=png, headers={"content-type": "image/png"})
+        return httpx.Response(500, json={"detail": "unexpected"})
+
+    with make_client(tmp_path, handler) as client:
+        assert client.download_media("m1", variant="thumb") == png
+
+    # Object storage requests must not carry the Ayla Bearer token.
+    storage_requests = [item for item in seen if item[0] == "storage.test"]
+    assert storage_requests == [("storage.test", "/bucket/thumb.png", None)]
+
+
+def test_download_media_reports_reason_and_retry_without_leaking_url(tmp_path):
+    seed_session(tmp_path)
+
+    def handler(request: httpx.Request):
+        if request.url.path == "/api/v1/media/m1/thumbnail":
+            return httpx.Response(502, json={"detail": "bad gateway"})
+        if request.url.path == "/api/v1/media/m1/content":
+            return httpx.Response(502, json={"detail": "bad gateway"})
+        if request.url.path == "/api/v1/media/m1:sign":
+            return httpx.Response(200, json={"url": "http://127.0.0.1:9000/secret-bucket/x"})
+        return httpx.Response(502, content=b"")
+
+    with make_client(tmp_path, handler) as client:
+        with pytest.raises(MediaError) as exc:
+            client.download_media("m1", variant="thumb")
+
+    message = str(exc.value)
+    assert "媒体下载失败" in message
+    assert "502" in message
+    assert "可重试" in message
+    assert "r 刷新" in message
+    assert "127.0.0.1" not in message
+    assert "secret-bucket" not in message
+
+
+def test_download_media_expired_login_asks_to_relogin(tmp_path):
+    seed_session(tmp_path)
+
+    def handler(request: httpx.Request):
+        if request.url.path == "/api/v1/media/m1/thumbnail":
+            return httpx.Response(401, json={"detail": "token expired"})
+        return httpx.Response(500, json={"detail": "unexpected"})
+
+    with make_client(tmp_path, handler) as client:
+        with pytest.raises(MediaError) as exc:
+            client.download_media("m1", variant="thumb")
+
+    message = str(exc.value)
+    assert "401" in message or "登录" in message
+    assert "ayla login" in message
+    assert "可重试" in message
+
+
+# ---------------------------------------------------------------------------
 # WebSocket helpers
 # ---------------------------------------------------------------------------
 def test_ws_url_building():

@@ -36,7 +36,24 @@ SECTIONS: list[tuple[str, str, list[tuple[str, str]]]] = [
             ("gr open <群id> live", "群内直播列表"),
             ("gr open <群id> posts", "群内帖子"),
             ("gr open <群id> games", "群内桌游室"),
-            ("gr open <群id> info", "群资料/公告/成员（只读）"),
+            ("gr open <群id> info", "群资料/公告/成员"),
+            ("gr create <名称> [--member <用户id>]", "创建群（可选邀请成员）"),
+            ("gr edit <群id> [--name ...] [--description ...]", "编辑群资料"),
+            ("gr edit <群id> --avatar <URL> | --avatar-image <路径>", "设置群头像"),
+            ("gr members <群id>", "成员列表"),
+            ("gr subgroups <群id>", "子群列表（群信息页）"),
+            ("gr subgroup <子群id>", "打开子群聊天"),
+            ("gr subgroup add <名称> / rename|mute|delete ...", "子群管理（群信息页）"),
+            ("gr policy <群id> public|application", "群加入策略"),
+            ("gr pin <群id> / gr unpin <群id>", "置顶 / 取消置顶群"),
+            ("gr join <群id> [--message 说明]", "申请加入群"),
+            ("gr requests <群id>", "入群申请列表"),
+            ("gr approve <申请行号> / gr reject <申请行号>", "同意 / 拒绝入群申请"),
+            ("gr role <用户id> admin|member", "设置/取消管理员（群页）"),
+            ("gr kick <用户id> --yes", "移出成员（群页，需确认）"),
+            ("gr transfer <用户id> --yes", "转让群主（群页，需确认）"),
+            ("gr leave --yes", "退出当前群（需确认）"),
+            ("gr dissolve [<群id>] --yes", "解散群（需确认）"),
         ],
     ),
     (
@@ -63,10 +80,11 @@ SECTIONS: list[tuple[str, str, list[tuple[str, str]]]] = [
             ("v members", "房间成员"),
             ("v text <内容>", "发送房间文本"),
             ("v image <路径>", "发送房间图片（不播放）"),
-            ("v leave / v rejoin", "离开 / 重新加入"),
+            ("v leave --yes / v rejoin", "离开语音房（需确认）/ 重新加入"),
             ("v create [--name ...] [--visibility ...]", "创建语音房"),
-            ("v delete [<id>]", "删除自己的语音房（房间页可省略 id）"),
-            ("v kick <用户id> / v transfer <用户id>", "移出 / 转让房主"),
+            ("v delete [<id>] --yes", "删除自己的语音房（需确认）"),
+            ("v kick <用户id> --yes / v transfer <用户id> --yes", "移出 / 转让房主（需确认）"),
+            ("v fav / v share --to <用户id|群id>", "收藏 / 分享语音房"),
             ("v studio", "我的语音房"),
         ],
     ),
@@ -80,8 +98,9 @@ SECTIONS: list[tuple[str, str, list[tuple[str, str]]]] = [
             ("l next / l prev", "切换直播间"),
             ("l create [--title ...] [--description ...]", "创建直播间"),
             ("l start / l stop", "开始 / 停止直播（仅状态）"),
-            ("l edit [--title ...] / l delete", "编辑 / 删除"),
+            ("l edit [--title ...] / l delete --yes", "编辑 / 删除（删除需确认）"),
             ("l addresses", "流地址（隐藏 stream key）"),
+            ("l fav / l share --to <用户id|群id>", "收藏 / 分享直播间"),
             ("l studio", "我的直播间/开播台"),
         ],
     ),
@@ -95,8 +114,10 @@ SECTIONS: list[tuple[str, str, list[tuple[str, str]]]] = [
             ("p create [--title ...] [--content ...]", "发帖"),
             ("p edit [--title ...] [--content ...]", "编辑当前帖子"),
             ("p delete --yes", "删除当前帖子（需在帖子详情页）"),
-            ("p comment <内容>", "评论当前帖子"),
+            ("p comment --image <路径> <内容>", "评论当前帖子（可选带图）"),
             ("p reply <评论id> <内容>", "回复评论"),
+            ("p del-comment <评论id> --yes", "删除自己的评论（需确认）"),
+            ("p fav / p share <帖子id> --to <用户id|群id>", "收藏 / 分享帖子给用户或群"),
         ],
     ),
     (
@@ -106,9 +127,10 @@ SECTIONS: list[tuple[str, str, list[tuple[str, str]]]] = [
             ("g [--filter all|public|friends|mine|waiting|playing]", "桌游室"),
             ("g open <id>", "进入桌游室"),
             ("g create [--name ...] [--visibility ...]", "创建桌游室"),
-            ("g leave / g members", "离开 / 成员"),
-            ("g kick <用户id> / g transfer <用户id>", "移出 / 转让房主"),
-            ("g delete --yes", "删除当前桌游室（需在房间页）"),
+            ("g leave --yes / g members", "离开桌游室（需确认）/ 成员"),
+            ("g kick <用户id> --yes / g transfer <用户id> --yes", "移出 / 转让房主（需确认）"),
+            ("g fav / g share --to <用户id|群id>", "收藏 / 分享桌游室"),
+            ("g delete --yes", "删除当前桌游室（需在房间页并确认）"),
         ],
     ),
     (
@@ -119,8 +141,12 @@ SECTIONS: list[tuple[str, str, list[tuple[str, str]]]] = [
             ("chats", "私信列表（同 m）"),
             ("m friends", "好友列表"),
             ("m requests", "认证消息（好友申请/群邀请/入群申请/退群通知）"),
-            ("m open <用户id>", "打开私信"),
+            ("m open <用户id>", "打开私信（任意页面可用；永远按用户 ID）"),
+            ("m open #<好友行号> / mf open <好友行号>", "按好友列表行号打开（仅显式 # 或 mf）"),
             ("chats open <用户id> [text|image <内容/路径>]", "按用户主键打开并可选直接回复"),
+            ("m pin <用户id> / m unpin <用户id>", "置顶 / 取消置顶会话"),
+            ("m remove <用户id>", "预览：好友页删除好友；消息列表仅隐藏会话（不删好友）"),
+            ("m remove <用户id> --yes", "确认执行上述操作"),
             ("m accept <请求id> / m reject <请求id>", "同意 / 拒绝申请"),
             ("m notice read <请求id>", "退群通知「知道了」"),
         ],
@@ -140,7 +166,7 @@ SECTIONS: list[tuple[str, str, list[tuple[str, str]]]] = [
         "我的 / 用户",
         [
             ("me", "我的主页"),
-            ("me edit [--nickname ...] [--bio ...]", "编辑资料（无参数显示表单）"),
+            ("me edit [--nickname ...] [--bio ...] [--avatar <URL>] [--avatar-image <路径>]", "编辑资料（无参数显示表单）；--avatar-image 会先上传本地图片再设为头像"),
             ("me status [状态]", "查看/更新状态"),
             ("me show-content [public|friends|private]", "内容可见性"),
             ("me privacy [--key value]", "隐私设置"),
@@ -176,10 +202,39 @@ SECTIONS: list[tuple[str, str, list[tuple[str, str]]]] = [
 
 TOPICS: dict[str, str] = {key: heading for key, heading, _ in SECTIONS}
 
+# Short aliases accepted by `? <topic>` so `? p`, `? m`, `? s`, `? v`,
+# `? l`, `? g`, `? gr`, `? me`, `? fav` all resolve to their full section.
+ALIASES: dict[str, str] = {
+    "p": "posts",
+    "m": "messages",
+    "s": "search",
+    "v": "voice",
+    "l": "live",
+    "g": "games",
+    "gr": "group",
+    "me": "me",
+    "fav": "fav",
+    "chats": "messages",
+}
+
+
+def resolve_topic(topic: str | None) -> str | None:
+    """Map a user-supplied help topic (alias, key, or heading) to a section key."""
+    chosen = (topic or "").strip().lower()
+    if not chosen:
+        return None
+    chosen = ALIASES.get(chosen, chosen)
+    if chosen in TOPICS:
+        return chosen
+    for key, heading, _ in SECTIONS:
+        if chosen == heading.lower():
+            return key
+    return chosen
+
 
 def help_text(topic: str | None = None) -> str:
     """Render the full help or one topic section."""
-    chosen = (topic or "").strip().lower()
+    chosen = resolve_topic(topic)
     lines: list[str] = ["Ayla CLI 命令（Phase 2）", ""]
     for key, heading, rows in SECTIONS:
         if chosen and chosen not in (key, heading):

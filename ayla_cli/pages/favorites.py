@@ -10,6 +10,7 @@ from .common import (
     as_int,
     as_text,
     make_page,
+    object_ref,
     page_location,
     page_status,
     preview_for_message,
@@ -38,10 +39,33 @@ _TYPE_LABELS = {
 }
 _LIVE_STATUS = {"live": "直播中", "idle": "空闲", "ended": "已结束"}
 _GAME_STATUS = {"waiting": "等待中", "playing": "对局中", "ended": "已结束"}
+# Why a favorite cannot be opened; the type names the object that is missing.
+_UNAVAILABLE_REASONS = {
+    "message": "原消息已删除或会话不可访问",
+    "post": "帖子已删除或无访问权限",
+    "live": "直播间不存在或已关闭",
+    "voice": "语音房不存在或已关闭",
+    "game": "桌游室不存在或已关闭",
+}
 
 
 def _favorite_type(favorite: dict[str, Any]) -> str:
     return as_text(favorite.get("target_type")) or "unknown"
+
+
+def _favorite_refs(
+    index: int, favorite: dict[str, Any], target: dict[str, Any] | None = None
+) -> tuple[str, str, str]:
+    """Copyable favorite id + real target type/id references."""
+    kind = _favorite_type(favorite)
+    label = _TYPE_LABELS.get(kind, kind or "内容")
+    favorite_id = as_text(favorite.get("id") or favorite.get("favorite_id")).strip()
+    target_id = as_text(favorite.get("target_id")).strip()
+    if not target_id and isinstance(target, dict):
+        target_id = as_text(target.get("id")).strip()
+    favorite_ref = object_ref("收藏", favorite_id or None, index)
+    target_ref = object_ref(label, target_id) if target_id else ""
+    return favorite_ref, target_ref, target_id or label
 
 
 def _message_preview(target: dict[str, Any]) -> str:
@@ -60,16 +84,21 @@ def _message_preview(target: dict[str, Any]) -> str:
 def _favorite_row(index: int, favorite: dict[str, Any], width: int) -> list[dict[str, Any]]:
     kind = _favorite_type(favorite)
     target = favorite.get("target") if isinstance(favorite.get("target"), dict) else {}
-    key = as_text(favorite.get("id") or favorite.get("favorite_id") or favorite.get("target_id") or target.get("id")) or str(index)
-    label = _TYPE_LABELS.get(kind, kind or "内容")
-    target = favorite.get("target")
-    if not isinstance(target, dict) or not target:
-        return [text_block(f"{key:>2}. [{label}] 内容不可用")]
+    favorite_ref, target_ref, _ = _favorite_refs(index, favorite, target or None)
+    if not target:
+        # The target object is gone (deleted/forbidden): say so explicitly and
+        # mark the row as not openable, instead of repeating "内容不可用" gaps.
+        reason = _UNAVAILABLE_REASONS.get(kind, "对象已删除或不可访问")
+        label = _TYPE_LABELS.get(kind, kind or "内容")
+        missing_ref = target_ref or object_ref(label)
+        return [text_block(f"{favorite_ref} {missing_ref} 内容不可用（{reason}）· 不可打开")]
+
+    refs = " ".join(part for part in (favorite_ref, target_ref) if part)
 
     lines: list[dict[str, Any]] = []
     if kind == "post":
         title = as_text(target.get("title")).strip()
-        head = f"{key:>2}. [帖子] {title or truncate_display(clean_line(target.get('body')), 24)}"
+        head = f"{refs} {title or truncate_display(clean_line(target.get('body')), 24)}"
         lines.append(text_block(head))
         lines.append(text_block(author_name(target), indent="    "))
         stats: list[str] = []
@@ -83,7 +112,7 @@ def _favorite_row(index: int, favorite: dict[str, Any], width: int) -> list[dict
 
     if kind == "message":
         sender = as_text(target.get("sender_nickname")).strip() or "消息"
-        head = f"{key:>2}. [消息] {sender}"
+        head = f"{refs} {sender}"
         if target.get("seq") is not None:
             head += f"  #{as_int(target.get('seq'))}"
         lines.append(text_block(head))
@@ -94,7 +123,7 @@ def _favorite_row(index: int, favorite: dict[str, Any], width: int) -> list[dict
 
     if kind == "live":
         title = as_text(target.get("title")).strip() or "未命名直播间"
-        head = f"{key:>2}. [直播] {title}"
+        head = f"{refs} {title}"
         owner = as_text(target.get("owner_nickname")).strip()
         if owner:
             head += f"  {owner}"
@@ -104,7 +133,7 @@ def _favorite_row(index: int, favorite: dict[str, Any], width: int) -> list[dict
 
     if kind == "voice":
         name = as_text(target.get("name")).strip() or "未命名语音房"
-        head = f"{key:>2}. [语音房] {name}"
+        head = f"{refs} {name}"
         owner = as_text(target.get("owner_nickname")).strip()
         if owner:
             head += f"  {owner}"
@@ -115,7 +144,7 @@ def _favorite_row(index: int, favorite: dict[str, Any], width: int) -> list[dict
 
     if kind == "game":
         name = as_text(target.get("name")).strip() or "未命名桌游房"
-        head = f"{key:>2}. [桌游房] {name}"
+        head = f"{refs} {name}"
         owner = target.get("owner")
         owner_name = display_name(owner, "") if isinstance(owner, dict) else as_text(target.get("owner_nickname"))
         if owner_name:
@@ -124,8 +153,9 @@ def _favorite_row(index: int, favorite: dict[str, Any], width: int) -> list[dict
         lines.append(text_block(head))
         return lines
 
-    head = f"{key:>2}. [{label}] {as_text(target.get('title') or target.get('name') or favorite.get('target_id'))}"
-    return [text_block(head)]
+    label = _TYPE_LABELS.get(kind, kind or "内容")
+    title = as_text(target.get("title") or target.get("name") or favorite.get("target_id"))
+    return [text_block(f"{refs} [{label}] {title}".rstrip())]
 
 
 def build_favorites(
@@ -147,19 +177,30 @@ def build_favorites(
     status = page_status(badges)
     count = len(items) if total is None else as_int(total)
 
-    header = [f"我的收藏 · {filter_tabs(FAVORITE_FILTERS, active)}", f"共 {count} 条收藏"]
-
     blocks: list[dict[str, Any]] = []
     ordered: list[dict[str, Any]] = []
+    unavailable = 0
     if items:
         for index, favorite in enumerate(items, start=1):
+            target = favorite.get("target") if isinstance(favorite.get("target"), dict) else {}
+            available = bool(target)
+            kind = _favorite_type(favorite)
+            target_id = as_text(favorite.get("target_id")).strip()
+            if not target_id and available:
+                target_id = as_text(target.get("id")).strip()
+            reason = "" if available else _UNAVAILABLE_REASONS.get(kind, "对象已删除或不可访问")
+            if not available:
+                unavailable += 1
             ordered.append(
                 {
                     "index": index,
-                    "type": _favorite_type(favorite),
-                    "favorite_id": favorite.get("id"),
-                    "target_id": favorite.get("target_id"),
-                    "available": isinstance(favorite.get("target"), dict) and bool(favorite.get("target")),
+                    "type": kind,
+                    "target_type": kind,
+                    "favorite_id": favorite.get("id") or favorite.get("favorite_id"),
+                    "target_id": target_id or None,
+                    "available": available,
+                    "openable": available,
+                    "reason": reason,
                 }
             )
             blocks.extend(_favorite_row(index, favorite, width))
@@ -167,7 +208,14 @@ def build_favorites(
         blocks.append(text_block("这个分类还没有收藏"))
         blocks.append(text_block("在对应场景点收藏，内容会出现在这里", indent="  "))
 
+    header = [
+        f"我的收藏 · {filter_tabs(FAVORITE_FILTERS, active)}",
+        f"共 {count} 条收藏" + (f" · 不可用 {unavailable}" if unavailable else ""),
+    ]
+
     footer = [f"已显示 {len(items)} 条 · " + ("n 下一页 · " if has_more else "") + "r 刷新"]
+    if unavailable:
+        footer.append(f"{unavailable} 条内容不可用 · 已禁止 fav open（恢复后才会开放）")
 
     actions = ["fav open <收藏id>", "fav remove <收藏id>", "fav --type <分类>"]
     if has_more:
@@ -180,6 +228,7 @@ def build_favorites(
         "ordered": ordered,
         "total": count,
         "has_more": bool(has_more),
+        "unavailable_count": unavailable,
         "nav": NAV,
         "header": header,
         "footer": footer,

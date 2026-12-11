@@ -8,21 +8,42 @@ Usage:
   ayla mcp             stdio MCP server exposing ayla_exec/ayla_read
   ayla exec "..."      one-shot command (explicit wrapper, same as above)
   ayla login           save credentials to ~/.ayla-cli/session.json
+  ayla login --username <u> --password-stdin
+                       non-interactive login (password piped on stdin)
   ayla register        create an account (email verification code)
   ayla logout          clear local session
+  ayla status --json   print version/login/connection status (read-only)
+  ayla watch --json    stream normalized NDJSON events (one per line)
 """
 from __future__ import annotations
 
 import argparse
 import copy
 import getpass
+import json
+import logging
 import re
 import sys
 import time
-from typing import Sequence
+from typing import Any, Callable, Sequence
 
-from .config import DEFAULT_WIDTH, SESSION_PATH, get_base_url, set_base_url
+from .config import CONFIG_DIR, DEFAULT_WIDTH, SESSION_PATH, get_base_url, set_base_url
 from .errors import AylaCliError
+
+
+def _normalise_proxy_env() -> None:
+    """Delegate NO_PROXY cleanup to the API client (single source of truth).
+
+    The real implementation lives in ayla_cli.api.client because every path
+    that constructs AylaClient must be protected, not just the CLI entry
+    point.  Keeping this wrapper lets main() run it before any command and
+    is idempotent.
+    """
+    try:
+        from .api.client import _normalise_no_proxy_env
+    except Exception:
+        return
+    _normalise_no_proxy_env()
 
 
 def _configure_stdio() -> None:
@@ -81,8 +102,71 @@ def _ensure_login(client, *, interactive: bool) -> bool:
     return True
 
 
-def _cmd_login(base_url: str | None = None) -> int:
+def _json_line(payload: dict[str, Any]) -> str:
+    """Serialise one machine-readable line (no trailing newline)."""
+    return json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+
+
+def _read_password_stdin() -> str:
+    """Read exactly one password line from stdin without touching the TTY.
+
+    Returns an empty string when stdin is a TTY (the flag explicitly forbids
+    prompting/echoing) or when EOF arrives before a line.  Only the trailing
+    newline is removed; leading/trailing spaces are legitimate password bytes.
+    """
+    stream = sys.stdin
+    if stream is None:
+        return ""
+    isatty = getattr(stream, "isatty", None)
+    if callable(isatty) and isatty():
+        return ""
+    try:
+        return stream.readline().rstrip("\r\n")
+    except (OSError, ValueError):
+        return ""
+
+
+def _login_error_code(exc: BaseException) -> str:
+    """Map an exception to the stable code required by the login contract.
+
+    AuthAPI.login() wraps the underlying ApiError in an AuthError, so unwrap
+    the cause first: a refused connection must surface NETWORK_ERROR rather
+    than a misleading UNAUTHORIZED.
+    """
+    from .errors import ApiError, AuthError
+
+    cause = exc.__cause__
+    if isinstance(cause, ApiError) and not isinstance(exc, ApiError):
+        exc = cause
+    if isinstance(exc, ApiError):
+        status = int(getattr(exc, "status", 0) or 0)
+        return {
+            401: "UNAUTHORIZED",
+            403: "FORBIDDEN",
+            404: "NOT_FOUND",
+            0: "NETWORK_ERROR",
+        }.get(status, "API_ERROR")
+    if isinstance(exc, AuthError):
+        return "UNAUTHORIZED"
+    return "ERROR"
+
+
+def _cmd_login(
+    base_url: str | None = None,
+    *,
+    username: str | None = None,
+    password_stdin: bool = False,
+) -> int:
+    """Interactive login (default) or the non-interactive stdin variant.
+
+    With `--password-stdin` nothing is read from a TTY: the password must be
+    piped in.  Failures exit non-zero and write one JSON object to stderr.
+    The historical interactive flow is unchanged when the new flags are absent.
+    """
     from .api.client import AylaClient
+
+    if password_stdin:
+        return _cmd_login_stdin(base_url, username or "")
 
     target = base_url or get_base_url()
     client = AylaClient(target, SESSION_PATH)
@@ -91,14 +175,57 @@ def _cmd_login(base_url: str | None = None) -> int:
             print(f"已登录：{client.base_url}", file=sys.stderr)
             return 0
         print(f"服务器：{client.base_url}", file=sys.stderr)
-        username = input("用户名: ").strip()
+        account = (username or "").strip() or input("用户名: ").strip()
         password = getpass.getpass("密码: ")
-        client.login(username, password)
+        client.login(account, password)
         set_base_url(client.base_url)
         print(f"✓ 登录成功，会话已保存。服务器：{client.base_url}", file=sys.stderr)
         return 0
     except Exception as exc:
         print(f"登录失败：{exc}", file=sys.stderr)
+        return 1
+    finally:
+        client.close()
+
+
+def _cmd_login_stdin(base_url: str | None, username: str) -> int:
+    """Non-interactive login: password read from stdin, JSON errors."""
+    from .api.client import AylaClient
+
+    account = username.strip()
+    if not account:
+        print(
+            _json_line({"code": "MISSING_USERNAME", "message": "缺少 --username"}),
+            file=sys.stderr,
+        )
+        return 2
+    password = _read_password_stdin()
+    if not password:
+        print(
+            _json_line(
+                {
+                    "code": "MISSING_PASSWORD",
+                    "message": "密码必须通过 stdin 提供（--password-stdin，不读取 TTY）",
+                }
+            ),
+            file=sys.stderr,
+        )
+        return 2
+
+    client = AylaClient(base_url or get_base_url(), SESSION_PATH)
+    try:
+        client.login(account, password)
+        try:
+            set_base_url(client.base_url)
+        except Exception:
+            pass
+        print(_json_line({"ok": True, "username": account, "baseUrl": client.base_url}))
+        return 0
+    except Exception as exc:
+        print(
+            _json_line({"code": _login_error_code(exc), "message": str(exc) or "登录失败"}),
+            file=sys.stderr,
+        )
         return 1
     finally:
         client.close()
@@ -338,6 +465,111 @@ def _cmd_config(config_cmd: str | None, key: str | None = None, value: str | Non
     return 0
 
 
+def probe_backend(base_url: str, timeout: float = 2.0) -> bool:
+    """Read-only TCP reachability probe used by `status --json`.
+
+    A raw TCP connect is intentionally used instead of an HTTP request: it
+    cannot advance read state, cannot trigger a token refresh (and therefore
+    cannot write the session file), and is not affected by HTTP proxy
+    environment parsing.  Reachability, not authentication, is all status
+    needs for the "connected" bit.
+    """
+    from urllib.parse import urlsplit
+    import socket
+
+    text = str(base_url or "").strip()
+    if not text:
+        return False
+    try:
+        parts = urlsplit(text)
+        host = parts.hostname
+        if not host:
+            return False
+        port = parts.port or (443 if parts.scheme == "https" else 80)
+        with socket.create_connection((host, int(port)), timeout=timeout):
+            return True
+    except Exception:
+        return False
+
+
+def collect_status(
+    *,
+    version: str,
+    logged_in: bool,
+    base_url: str,
+    config_dir: str,
+    probe: Callable[[str], bool] | None = None,
+) -> dict[str, Any]:
+    """Build the `status --json` payload from pure local inputs.
+
+    No HTTP client is constructed here, so this path cannot accidentally write
+    a refreshed session or touch unread state.  Tests inject `probe`; the CLI
+    uses the TCP reachability probe above.
+    """
+    check = probe if probe is not None else probe_backend
+    connected = bool(logged_in and base_url and check(base_url))
+    return {
+        "version": version,
+        "loggedIn": bool(logged_in),
+        "baseUrl": base_url,
+        "connected": connected,
+        "configDir": config_dir,
+    }
+
+
+def _session_logged_in() -> bool:
+    """True when a session file holds an access token (read-only check)."""
+    from .api.auth import SessionStore
+
+    try:
+        data = SessionStore(SESSION_PATH).load()
+    except Exception:
+        return False
+    return bool(data.get("access") or data.get("access_token"))
+
+
+def _cmd_status(as_json: bool = False) -> int:
+    """Print local login/connection status. Never mutates session or unread."""
+    from . import __version__
+
+    try:
+        payload = collect_status(
+            version=__version__,
+            logged_in=_session_logged_in(),
+            base_url=get_base_url(),
+            config_dir=str(CONFIG_DIR),
+        )
+    except Exception as exc:
+        print(_json_line({"code": "STATUS_ERROR", "message": str(exc)}), file=sys.stderr)
+        return 1
+    if as_json:
+        print(_json_line(payload))
+        return 0
+    print(f"version:    {payload['version']}")
+    print(f"loggedIn:   {'true' if payload['loggedIn'] else 'false'}")
+    print(f"baseUrl:    {payload['baseUrl']}")
+    print(f"connected:  {'true' if payload['connected'] else 'false'}")
+    print(f"configDir:  {payload['configDir']}")
+    return 0
+
+
+def _cmd_watch(as_json: bool = False) -> int:
+    """Stream NDJSON events to stdout; all diagnostics go to stderr."""
+    from .api.client import AylaClient
+    from .runtime.watch import WatchRunner
+
+    logging.basicConfig(
+        stream=sys.stderr,
+        level=logging.INFO,
+        format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+    )
+    client = AylaClient(get_base_url(), SESSION_PATH)
+    try:
+        return WatchRunner(client).run()
+    finally:
+        client.close()
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="ayla", description="Ayla persistent text runtime")
     view = parser.add_mutually_exclusive_group()
@@ -349,7 +581,19 @@ def build_parser() -> argparse.ArgumentParser:
     p_exec.add_argument("command", nargs=argparse.REMAINDER)
     p_login = sub.add_parser("login", help="login and save session")
     p_login.add_argument("--base-url", help="Ayla backend root URL, e.g. https://ayla.example.com")
+    p_login.add_argument("--username", help="account username (non-interactive login)")
+    p_login.add_argument(
+        "--password-stdin",
+        action="store_true",
+        help="read the password from stdin; never prompts on or echoes a TTY",
+    )
     sub.add_parser("logout", help="clear local session")
+    p_status = sub.add_parser("status", help="show CLI/login/connection status")
+    p_status.add_argument("--json", action="store_true", help="print one JSON object")
+    p_watch = sub.add_parser("watch", help="stream NDJSON events")
+    p_watch.add_argument(
+        "--json", action="store_true", help="emit one compact JSON event per line"
+    )
     p_register = sub.add_parser("register", help="create an account (email verification code)")
     p_register.add_argument("--base-url", help="Ayla backend root URL")
     p_register.add_argument("--send-code", action="store_true", help="only send the email verification code")
@@ -370,7 +614,16 @@ def build_parser() -> argparse.ArgumentParser:
 # Subcommands that own their argv.  Anything else is treated as an Ayla
 # command so an agent can run e.g. "ayla gr open <群id> chat text 你好"
 # directly from a shell without the "exec" wrapper or a REPL session.
-SUBCOMMANDS = {"mcp", "exec", "login", "logout", "register", "config"}
+SUBCOMMANDS = {
+    "mcp",
+    "exec",
+    "login",
+    "logout",
+    "register",
+    "config",
+    "status",
+    "watch",
+}
 
 
 def _direct_command(argv: Sequence[str] | None) -> str | None:
@@ -388,6 +641,7 @@ def _direct_command(argv: Sequence[str] | None) -> str | None:
 
 def main(argv: Sequence[str] | None = None) -> int:
     # Keep pipes/logs (and piped commands) UTF-8 on Windows.
+    _normalise_proxy_env()
     _configure_stdio()
 
     direct = _direct_command(argv)
@@ -412,9 +666,17 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.cmd == "register":
         return _cmd_register(args)
     if args.cmd == "login":
-        return _cmd_login(args.base_url)
+        return _cmd_login(
+            args.base_url,
+            username=getattr(args, "username", None),
+            password_stdin=bool(getattr(args, "password_stdin", False)),
+        )
     if args.cmd == "logout":
         return _cmd_logout()
+    if args.cmd == "status":
+        return _cmd_status(bool(getattr(args, "json", False)))
+    if args.cmd == "watch":
+        return _cmd_watch(bool(getattr(args, "json", False)))
     if args.cmd == "config":
         return _cmd_config(args.config_cmd, getattr(args, "key", None), getattr(args, "value", None))
     screen_mode = "screen" if args.screen else ("plain" if args.plain else "auto")

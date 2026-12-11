@@ -1,7 +1,7 @@
 # @trisetide/trickster-contraption · 愚戏之匣
 
-> 状态：**设计定稿，待实现**。CLI 主体已存在；插件半边（MCP 注册、入站、设置页）
-> 与独立打包均按本文实现。
+> 状态：**已实现，待真实 Ayla 联调**。CLI 与插件半边（MCP 注册、入站、设置页）均已落地；
+> 独立二进制由 CI 构建，本地已通过源码兜底路径验证。
 > 插件契约见 `Elysium-Harness/docs/plugins/trickster-contraption.zh.md`。
 > 发布细节见 [release.zh.md](./release.zh.md)，验收清单见 [acceptance.zh.md](./acceptance.zh.md)。
 

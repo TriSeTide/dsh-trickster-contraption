@@ -36,8 +36,10 @@ COMMAND_ALIASES: dict[str, str] = {
     "gr": "groups",
     "groups": "groups",
     "chats": "chats",
+    "chat": "chats",
     "m": "messages",
     "messages": "messages",
+    "mf": "messages",
     "v": "voice",
     "voice": "voice",
     "voices": "voice",
@@ -154,6 +156,21 @@ VALUE_OPTIONS = {
     "current-code",
 }
 FLAG_OPTIONS = {"status", "history", "clear-history", "force", "all", "yes"}
+
+# Free-text options consume the rest of the token run up to the next
+# ``--flag``.  Without this, an unquoted ``--content 这是 Ayla 测试`` silently
+# kept only ``这是`` and dropped the tail.
+TEXT_OPTIONS = {
+    "content",
+    "body",
+    "title",
+    "description",
+    "bio",
+    "announcement",
+    "reason",
+    "text",
+    "comment",
+}
 
 
 def make_error(code: str, message: str) -> CommandError:
@@ -278,12 +295,22 @@ def parse(command: str) -> ParsedCommand:
                 i += 1
                 if i >= len(rest):
                     raise make_error("INVALID_COMMAND", f"--{key} 缺少值")
-                value = rest[i]
+                if key in TEXT_OPTIONS:
+                    parts = [rest[i]]
+                    i += 1
+                    while i < len(rest) and not rest[i].startswith("--"):
+                        parts.append(rest[i])
+                        i += 1
+                    value = " ".join(parts)
+                else:
+                    value = rest[i]
+                    i += 1
+            else:
+                i += 1
             if key == "image":
                 parsed.images.append(value)
             else:
                 parsed.options[key] = value
-            i += 1
             continue
         parsed.args.append(token)
         i += 1

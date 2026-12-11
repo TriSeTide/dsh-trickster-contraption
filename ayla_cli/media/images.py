@@ -1,8 +1,13 @@
-"""Image attachment pipeline: sign -> download -> resize -> JPEG -> base64.
+"""Image attachment pipeline: download -> resize -> JPEG -> base64.
 
 Phase 1 only needs small thumbnails for the current Page. Nothing here writes to
 disk: bytes are decoded in memory and re-encoded to JPEG before being base64
 encoded for an MCP image content block.
+
+Downloading uses ``signer.download_media`` when the client provides it (the
+AylaClient streams through authenticated backend media routes, which also works
+when object storage is only reachable from the backend). Signing + direct URL
+fetch remains the fallback for simpler signers.
 """
 from __future__ import annotations
 
@@ -28,9 +33,11 @@ class MediaSigner(Protocol):
 
     def sign_media(self, media_id: str, variant: str = "thumb") -> str: ...
 
+    def download_media(self, media_id: str, variant: str = "thumb") -> bytes: ...
+
 
 def http_fetch_bytes(url: str) -> bytes:
-    """Default byte fetcher (injectable for tests)."""
+    """Default URL byte fetcher (injectable for tests)."""
     import httpx
 
     with httpx.Client(timeout=FETCH_TIMEOUT, follow_redirects=True) as client:
@@ -164,36 +171,72 @@ class ImageAttacher:
     # -- internals -----------------------------------------------------
     def _load(self, media: MediaRef) -> MediaAttachment:
         assert media.media_id is not None
-        last_error: Exception | None = None
+        failures: list[str] = []
 
-        # Prefer the thumbnail variant, then fall back to the original.
+        downloader = getattr(self._signer, "download_media", None)
+        if callable(downloader):
+            for variant in ("thumb", "original"):
+                try:
+                    data = downloader(media.media_id, variant)
+                except Exception as exc:
+                    failures.append(str(exc) or f"下载失败（{variant}）")
+                    continue
+                if not data:
+                    failures.append(f"下载为空（{variant}）")
+                    continue
+                attachment = self._encode_attachment(media.ref, data, failures, variant)
+                if attachment is not None:
+                    return attachment
+            raise self._media_error(failures)
+
+        # Legacy signer: sign a short-lived URL and fetch it directly.
         for variant in ("thumb", "original"):
             try:
                 url = self._signer.sign_media(media.media_id, variant=variant)  # type: ignore[union-attr]
             except Exception as exc:
-                last_error = exc
+                failures.append(str(exc) or f"签名失败（{variant}）")
                 continue
             if not url:
+                failures.append(f"签名为空（{variant}）")
                 continue
 
             try:
                 data = self._fetch(url)
-            except Exception as exc:
-                last_error = exc
+            except Exception:
+                failures.append(f"签名链接不可访问（{variant}）")
                 continue
             if not data:
+                failures.append(f"下载为空（{variant}）")
                 continue
 
-            jpeg, width, height = encode_jpeg(data, self.max_dim, self.max_bytes)
-            return MediaAttachment(
-                ref=media.ref,
-                mime_type="image/jpeg",
-                data_b64=base64.b64encode(jpeg).decode("ascii"),
-                width=width,
-                height=height,
-                bytes_size=len(jpeg),
-            )
+            attachment = self._encode_attachment(media.ref, data, failures, variant)
+            if attachment is not None:
+                return attachment
 
-        reason = str(last_error) if last_error else "no image data"
+        raise self._media_error(failures)
+
+    def _encode_attachment(
+        self, ref: str, data: bytes, failures: list[str], variant: str
+    ) -> MediaAttachment | None:
+        try:
+            jpeg, width, height = encode_jpeg(data, self.max_dim, self.max_bytes)
+        except MediaError as exc:
+            failures.append(str(exc) or f"无法解码（{variant}）")
+            return None
+        return MediaAttachment(
+            ref=ref,
+            mime_type="image/jpeg",
+            data_b64=base64.b64encode(jpeg).decode("ascii"),
+            width=width,
+            height=height,
+            bytes_size=len(jpeg),
+        )
+
+    @staticmethod
+    def _media_error(failures: list[str]) -> MediaError:
+        detail = "；".join(dict.fromkeys(item for item in failures if item))
+        if not detail:
+            detail = "没有可用的下载方式"
         # Never echo a signed URL in the error surfaced to the model.
-        raise MediaError(f"MEDIA_ERROR: {media.media_id or media.ref}: {reason}")
+        hint = "" if "可重试" in detail else "；可重试：r 刷新"
+        return MediaError(f"{detail}{hint}")

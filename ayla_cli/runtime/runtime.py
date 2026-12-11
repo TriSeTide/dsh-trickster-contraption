@@ -27,9 +27,10 @@ from .commands import (
     parse_duration,
     status_from_badges,
 )
+from .help import ALIASES as HELP_ALIASES
 from .help import NAV as HELP_NAV
 from .help import TOPICS as HELP_TOPICS
-from .help import help_text
+from .help import help_text, resolve_topic
 from .state import DraftBook, PageStack, RuntimeState, SeenMedia
 from .store import SqliteStore
 
@@ -265,10 +266,19 @@ class DefaultPageFactory:
 
         return build_post_detail(post, comments, badges, width=self.width)
 
-    def build_post_editor(self, post: dict | None, badges: dict, group: dict | None = None) -> Page:
+    def build_post_editor(
+        self,
+        post: dict | None,
+        badges: dict,
+        group: dict | None = None,
+        *,
+        values: dict | None = None,
+    ) -> Page:
         from ..pages.posts import build_post_editor
 
-        return build_post_editor(post, badges, width=self.width, group=group)
+        return build_post_editor(
+            post, badges, width=self.width, group=group, values=values
+        )
 
     def build_search(
         self,
@@ -294,10 +304,12 @@ class DefaultPageFactory:
 
         return build_profile(user, content, badges, width=self.width)
 
-    def build_profile_editor(self, user: dict, badges: dict) -> Page:
+    def build_profile_editor(
+        self, user: dict, badges: dict, *, values: dict | None = None
+    ) -> Page:
         from ..pages.profile import build_profile_editor
 
-        return build_profile_editor(user, badges, width=self.width)
+        return build_profile_editor(user, badges, width=self.width, values=values)
 
     def build_profile_status(self, user: dict, badges: dict) -> Page:
         from ..pages.profile import build_profile_status
@@ -965,6 +977,14 @@ class Runtime:
     # ------------------------------------------------------------------
     def _cmd_messages(self, parsed: ParsedCommand) -> Page:
         args = [str(arg).lower() for arg in parsed.args]
+        raw_head = str(getattr(parsed, "raw", "") or "").strip().lstrip("/").split()
+        head = raw_head[0].lower() if raw_head else ""
+        if head == "mf":
+            if args and args[0] == "open":
+                return self._messages_open(
+                    parsed, args[1] if len(args) > 1 else None, force_index=True
+                )
+            return self._messages_friends(parsed)
         if not args:
             return self._messages_private(parsed)
         sub = args[0]
@@ -988,7 +1008,8 @@ class Runtime:
             raise make_error("INVALID_COMMAND", "用法：m notice read <请求id>")
         raise make_error(
             "INVALID_COMMAND",
-            "用法：m | m friends | m requests | m open <用户id> | m accept <请求id> | m reject <请求id>",
+            "用法：m | m friends | m requests | m open <用户id> | m open #<好友行号> | "
+            "mf open <好友行号> | m accept <请求id> | m reject <请求id>",
         )
 
     def _open_from_list(self, parsed: ParsedCommand, kind: str) -> Page:
@@ -1019,24 +1040,41 @@ class Runtime:
 
     def _cmd_open(self, parsed: ParsedCommand) -> Page:
         if not parsed.args:
-            raise make_error("INVALID_COMMAND", "用法：open <id>")
-        target = parsed.args[0]
+            raise make_error(
+                "INVALID_COMMAND",
+                "用法：open <id>（按 ID 类型自动识别）或 m open <用户id> / p open <帖子id> / "
+                "v open <语音房id> / l open <直播间id> / g open <桌游室id> / s open <搜索结果>。",
+            )
+        target = str(parsed.args[0])
         page = self._state.current
-        view = str((page.data or {}).get("view") or "") if page is not None else ""
+        data = dict(page.data or {}) if page is not None else {}
+        view = str(data.get("view") or "")
+        # An object whose row is already on the current page keeps the meaning
+        # that page gave it (voice studio -> voice room, group posts -> post...).
+        page_target = self._open_target_on_current_page(target, parsed, view, data)
+        if page_target is not None:
+            return page_target
+        if view in ("messages", "messages_private", "friends", "requests"):
+            return self._messages_open(parsed, target)
+        if view == "search":
+            return self._open_search_result(target, parsed)
+        if view == "favorites":
+            return self._open_favorite(target, parsed)
+        known = self._open_known_object(target, parsed)
+        if known is not None:
+            return known
+        # A short public id such as V7XW8J8V is always a user id.  Never
+        # reinterpret it as a room/row number because of the current page.
+        if not target.isdigit():
+            return self._open_user_profile(target, parsed)
         if view in ("voice", "voice_room", "voice_studio", "group_voice"):
             return self._open_voice_room(target, parsed)
         if view in ("live", "live_room", "live_studio", "group_live"):
             return self._open_live_room(target, parsed)
         if view in ("games", "game_room", "group_games"):
             return self._open_game_room(target, parsed)
-        if view in ("posts", "posts_mine", "user_posts", "group_posts"):
+        if view in ("posts", "posts_mine", "user_posts", "group_posts", "post"):
             return self._open_post(target, parsed)
-        if view == "search":
-            return self._open_search_result(target, parsed)
-        if view == "favorites":
-            return self._open_favorite(target, parsed)
-        if view in ("messages", "friends", "requests"):
-            return self._messages_open(parsed, target)
         conv = self._resolve_conversation(target)
         page = self._build_conversation_page(conv, push=False)
         text = parsed.options.get("text")
@@ -1044,16 +1082,208 @@ class Runtime:
             page = self._send_text_on_page(page, text)
         return self._navigate(page)
 
-    def _cmd_back(self, parsed: ParsedCommand) -> Page:
-        page = self._state.stack.pop()
-        if page is None:
-            raise make_error("NOT_FOUND", "没有可返回的页面")
+    def _open_target_on_current_page(
+        self, target: str, parsed: ParsedCommand, view: str, data: dict
+    ) -> Page | None:
+        """Open `target` with the meaning its row has on the current page."""
+        payload = data.get("payload") if isinstance(data.get("payload"), dict) else {}
+
+        def rows(*sources: str) -> list[dict]:
+            found: list[dict] = []
+            for source in sources:
+                for container in (data, payload):
+                    value = container.get(source) if isinstance(container, dict) else None
+                    if isinstance(value, list):
+                        found.extend(row for row in value if isinstance(row, dict))
+                    elif isinstance(value, dict):
+                        for key in ("items", "data", "results"):
+                            inner = value.get(key)
+                            if isinstance(inner, list):
+                                found.extend(row for row in inner if isinstance(row, dict))
+            return found
+
+        def match(rows_: list[dict], *keys: str) -> dict | None:
+            for row in rows_:
+                for key in ("id",) + keys:
+                    if row.get(key) is not None and str(row.get(key)) == target:
+                        return row
+            return None
+
+        if view in ("voice", "voice_room", "voice_studio", "group_voice"):
+            if match(rows("rooms"), "room_id"):
+                return self._open_voice_room(target, parsed)
+        if view in ("live", "live_room", "live_studio", "group_live"):
+            if match(rows("rooms"), "room_id"):
+                return self._open_live_room(target, parsed)
+        if view in ("games", "game_room", "group_games"):
+            if match(rows("rooms"), "room_id"):
+                return self._open_game_room(target, parsed)
+        if view in ("posts", "posts_mine", "user_posts", "group_posts", "post", "user_profile"):
+            if match(rows("posts", "items"), "post_id"):
+                return self._open_post(target, parsed)
+        if view == "groups":
+            found = match(rows("groups"),)
+            if found:
+                return self._open_group_tab(str(found.get("id") or target), "chat", parsed, conv=found)
+        if view in ("messages", "messages_private", "friends", "requests"):
+            if match(rows("conversations", "friends", "requests", "items"), "open_id", "peer_user_id"):
+                return self._messages_open(parsed, target)
+        if view == "search":
+            results = data.get("results") if isinstance(data.get("results"), dict) else {}
+            for value in results.values():
+                if match([row for row in value if isinstance(row, dict)] if isinstance(value, list) else [], "target_id"):
+                    return self._open_search_result(target, parsed)
+        if view == "favorites":
+            if match(rows("items"), "favorite_id", "target_id"):
+                return self._open_favorite(target, parsed)
+        return None
+
+    def _open_known_object(self, target: str, parsed: ParsedCommand) -> Page | None:
+        """Resolve `open <id>` from the id itself, not from the current page.
+
+        Conversation ids are checked across both kinds first (a group id is a
+        conversation id, not a user id); user ids still fall through to the
+        profile branch unchanged.
+        """
+        for kind in ("group", "private"):
+            for conv in self._list_conversations(kind):
+                conv_id = conv.get("id") or conv.get("conversation_id")
+                if conv_id is None or str(conv_id) != target:
+                    continue
+                if kind == "group":
+                    return self._open_group_tab(target, "chat", parsed, conv=conv)
+                detail = self._conversation_detail(target, fallback=conv)
+                return self._navigate(self._build_conversation_page(detail, push=False))
+        return None
+
+    def _back_route(self, current: Page | None) -> str:
+        """Logical breadcrumb parent for the current page (never history order)."""
+        if current is None:
+            return ""
+        route = str(current.route or "")
+        data = dict(current.data or {})
+        origin = str(data.get("origin_route") or "")
+        if route.startswith("/group/"):
+            parts = route.strip("/").split("/")
+            group_id = parts[1] if len(parts) > 1 else ""
+            tab = parts[2] if len(parts) > 2 else "chat"
+            if not group_id:
+                return "/groups"
+            if tab == "edit":
+                return f"/group/{group_id}/info"
+            return "/groups" if tab == "chat" else f"/group/{group_id}/chat"
+        if route.startswith("/chat/"):
+            return "/messages"
+        if route.startswith("/posts/") and route != "/posts":
+            return "/posts"
+        if route == "/posts":
+            return origin or "/home"
+        if route.startswith("/user/"):
+            return origin or "/home"
+        if route.startswith("/profile"):
+            return "/me"
+        if route == "/me":
+            return "/home"
+        if route.startswith("/messages/"):
+            return "/messages"
+        if route in ("/messages", "/chats"):
+            return origin or "/home"
+        if route.startswith("/voice/"):
+            return "/voice"
+        if route == "/voice":
+            return "/home"
+        if route.startswith("/live/"):
+            return "/live"
+        if route == "/live":
+            return "/home"
+        if route.startswith("/games/"):
+            return "/games"
+        if route == "/games":
+            return "/home"
+        if route == "/search":
+            return origin or "/home"
+        if route == "/help":
+            return origin or "/home"
+        if route.startswith("/favorites"):
+            return origin or "/home"
+        if route == "/groups":
+            return "/home"
+        return ""
+
+    def _reopen_route(self, route: str, parsed: ParsedCommand) -> Page | None:
+        """Reopen a page from its route (used when the stack lacks the parent)."""
+        route = str(route or "")
+        if route == "/home":
+            return self._cmd_home(parsed)
+        if route == "/groups":
+            return self._cmd_groups(parsed)
+        if route in ("/messages", "/chats"):
+            return self._cmd_chats(parsed)
+        if route == "/messages/friends":
+            return self._cmd_messages(parse("m friends"))
+        if route == "/messages/requests":
+            return self._cmd_messages(parse("m requests"))
+        if route == "/posts":
+            return self._cmd_posts(parsed)
+        if route == "/favorites":
+            return self._cmd_favorites(parsed)
+        if route == "/voice":
+            return self._cmd_voice(parse("v"))
+        if route == "/live":
+            return self._cmd_live(parse("l"))
+        if route == "/games":
+            return self._cmd_games(parse("g"))
+        if route == "/me":
+            return self._cmd_me(parse("me"))
+        if route == "/profile":
+            return self._cmd_me(parse("me"))
+        if route.startswith("/group/"):
+            parts = route.strip("/").split("/")
+            if len(parts) >= 2:
+                tab = parts[2] if len(parts) > 2 else "chat"
+                return self._open_group_tab(parts[1], tab, parsed)
+        if route.startswith("/user/"):
+            return self._open_user_profile(route.split("/", 2)[2], parsed)
+        return None
+
+    def _pop_page_by_route(self, route: str) -> Page | None:
+        entries = self._state.stack.entries
+        for index in range(len(entries) - 1, -1, -1):
+            candidate = entries[index]
+            if str(getattr(candidate, "route", "") or "") == route:
+                entries.pop(index)
+                return candidate
+        return None
+
+    def _restore_page(self, page: Page) -> Page:
         restored = copy.deepcopy(page)
         badges = self._fetch_badges()
         self._apply_status(restored, badges)
         restored.data = dict(restored.data or {})
         restored.data["restored"] = True
         return restored
+
+    def _cmd_back(self, parsed: ParsedCommand) -> Page:
+        current = self._state.current
+        current_route = str(getattr(current, "route", "") or "")
+        parent_route = self._back_route(current)
+        if parent_route and parent_route != current_route:
+            cached = self._pop_page_by_route(parent_route)
+            if cached is not None:
+                return self._restore_page(cached)
+            reopened = self._reopen_route(parent_route, parsed)
+            if reopened is not None:
+                return reopened
+        # Last resort: walk the stack, but only accept a strict parent route.
+        entries = self._state.stack.entries
+        while entries:
+            candidate = entries.pop()
+            candidate_route = str(getattr(candidate, "route", "") or "")
+            if candidate_route == parent_route:
+                return self._restore_page(candidate)
+            if candidate_route == current_route:
+                continue
+        raise make_error("NOT_FOUND", "没有可返回的页面")
 
     def _cmd_refresh(self, parsed: ParsedCommand) -> Page:
         page = self._state.current
@@ -1179,16 +1409,20 @@ class Runtime:
             if text.startswith("gr open ") and ("|" in text or len(text) > 28):
                 text = "gr open <群id> <tab>"
             # User-visible hints never carry long option examples; keep only
-            # the command head ("v create", "p edit", "mixed", ...).  The one
-            # required confirmation flag stays executable.
-            if " --" in text and text not in ("p delete --yes", "g delete --yes"):
+            # the command head ("v create", "p edit", "mixed", ...).  Commands
+            # whose flags are the actual contract stay executable: --yes
+            # confirmations and the create/edit form fields.
+            keep_full = text.endswith(" --yes") or text.startswith(
+                ("v create --name", "g create --name", "me edit --avatar", "p comment --image")
+            ) or (text.startswith("gr edit ") and ("--name" in text or "--description" in text))
+            if " --" in text and not keep_full:
                 # Sharing requires a target; keep the flag visible instead of
                 # reducing it to the non-executable bare `p share`.
                 if text.startswith(("p share --to", "g share --to", "v share --to", "l share --to")):
-                    text = text.split(" --", 1)[0].strip() + " --to <会话id>"
+                    text = text.split(" --", 1)[0].strip() + " --to <用户id|群id>"
                 else:
                     text = text.split(" --", 1)[0].strip()
-            if len(text) > 32:
+            if len(text) > 32 and not keep_full:
                 parts = text.split(" ")
                 if len(parts) > 2:
                     text = " ".join(parts[:2])
@@ -1267,6 +1501,14 @@ class Runtime:
         except Exception:
             page.text = (page.text or "") + "\n" + message
         return page
+
+    def _confirm_required(self, parsed: ParsedCommand, message: str) -> Page | None:
+        """Return a preview page unless `--yes` was explicitly passed."""
+        if "yes" in parsed.flags:
+            return None
+        current = self._state.current
+        page = copy.deepcopy(current) if current is not None else Page()
+        return self._append_notice(page, message)
 
     def _api(self, name: str) -> Callable[..., Any] | None:
         method = getattr(self.client, name, None)
@@ -1518,22 +1760,53 @@ class Runtime:
     # ------------------------------------------------------------------
     # Phase 2: message center
     # ------------------------------------------------------------------
-    def _messages_open(self, parsed: ParsedCommand, target: Any = None) -> Page:
+    def _messages_open(
+        self, parsed: ParsedCommand, target: Any = None, force_index: bool = False
+    ) -> Page:
         page = self._state.current
         data = dict(page.data or {}) if page is not None else {}
         view = str(data.get("view") or "")
         if target is None:
             if len(parsed.args) < 2:
-                raise make_error("INVALID_COMMAND", "用法：m open <用户id>")
+                raise make_error("INVALID_COMMAND", "用法：m open <用户id> 或 mf open <行号>")
             target = parsed.args[1]
-        target = str(target)
-        index = int(target) if target.isdigit() else 0
+        target = str(target).strip()
+        if force_index:
+            if not target.isdigit():
+                raise make_error("INVALID_COMMAND", "用法：mf open <好友行号>（1 起）")
+            target = "#" + target
+        # `m open` always means "open a private chat with this user id", on
+        # every page.  Row-index navigation is explicit-only (`m open #3`) so
+        # a user id can never be swallowed by a friends/requests row lookup.
+        if not target.startswith("#"):
+            return self._open_private_with_user(target, parsed)
+        row_target = target[1:]
+        if not row_target.isdigit():
+            raise make_error(
+                "INVALID_COMMAND",
+                "用法：m open <用户id> 打开私聊；按列表行号请用 m open #3",
+            )
+        index = int(row_target)
+        if force_index:
+            rows = self._rows(self._call_api("list_friends"))
+            if not (1 <= index <= len(rows)):
+                raise make_error("NOT_FOUND", f"没有第 {row_target} 个好友")
+            row = rows[index - 1]
+            friend = row.get("user") if isinstance(row.get("user"), dict) else row
+            user_id = (
+                (friend.get("short_id") or friend.get("id"))
+                if isinstance(friend, dict)
+                else None
+            )
+            if user_id is not None:
+                return self._open_private_with_user(str(user_id), parsed)
+            raise make_error("NOT_FOUND", f"第 {row_target} 个好友缺少用户 id")
         if view == "friends":
             rows = self._page_has_list(page, "friends")
             if not rows:
                 rows = self._rows(self._call_api("list_friends"))
             if not (1 <= index <= len(rows)):
-                raise make_error("NOT_FOUND", f"没有第 {target} 个好友")
+                raise make_error("NOT_FOUND", f"没有第 {row_target} 个好友")
             row = rows[index - 1]
             friend = row.get("user") if isinstance(row.get("user"), dict) else row
             user_id = (friend.get("short_id") or friend.get("id")) if isinstance(friend, dict) else None
@@ -1543,7 +1816,7 @@ class Runtime:
                 except Exception:
                     pass
             # Fall back to the private conversation list for this index.
-            conv = self._resolve_conversation(target, expected_kind="private")
+            conv = self._resolve_conversation(row_target, expected_kind="private")
             return self._navigate(self._build_conversation_page(conv, push=False))
         if view == "requests":
             rows = self._page_has_list(page, "requests")
@@ -1559,15 +1832,20 @@ class Runtime:
                     except Exception:
                         pass
             # Requests tab can still open a peer chat by immutable user id.
-            return self._open_chats_target(target, parsed)
+            return self._open_chats_target(row_target, parsed)
         if view == "messages":
             rows = self._page_has_list(page, "conversations")
+            if 1 <= index <= len(rows):
+                row = rows[index - 1]
+                open_id = row.get("open_id") or row.get("peer_user_id")
+                if open_id is not None:
+                    return self._open_chats_target(str(open_id), parsed)
             for row in rows:
                 open_id = row.get("open_id") or row.get("peer_user_id")
-                if open_id is not None and str(open_id) == target:
+                if open_id is not None and str(open_id) == row_target:
                     return self._open_chats_target(str(open_id), parsed)
-            return self._open_chats_target(target, parsed)
-        conv = self._resolve_conversation(target, expected_kind="private")
+            return self._open_chats_target(row_target, parsed)
+        conv = self._resolve_conversation(row_target, expected_kind="private")
         page = self._build_conversation_page(conv, push=False)
         text = parsed.options.get("text")
         if text:
@@ -1581,6 +1859,8 @@ class Runtime:
             conv["open_id"] = self._peer_public_id(conv)
             conversations.append(conv)
         badges = self._fetch_badges()
+        previous = self._state.current
+        origin_route = str(getattr(previous, "route", "") or "")
         page = self._factory_make("build_messages", conversations, badges)
         page = self._decorate(
             page,
@@ -1591,6 +1871,7 @@ class Runtime:
                 "tab": "private",
                 "conversations": conversations,
                 "badges": dict(badges),
+                "origin_route": origin_route if origin_route not in ("", "/messages") else "",
                 "refresh_command": "m",
             },
             badges=badges,
@@ -1694,6 +1975,11 @@ class Runtime:
             user_id = (user.get("short_id") or user.get("id")) if isinstance(user, dict) else None
             if user_id is None:
                 raise make_error("NOT_FOUND", "好友缺少 user id")
+            preview = self._confirm_required(
+                parsed, f"确认删除好友 {user_id}？加 --yes 执行"
+            )
+            if preview is not None:
+                return preview
             self._call_api("delete_friend", str(user_id))
             result = self._messages_friends(parsed)
             return self._append_notice(result, "已删除好友")
@@ -1705,6 +1991,11 @@ class Runtime:
             conv_id = row.get("id")
             if conv_id is None:
                 raise make_error("NOT_FOUND", "会话缺少 id")
+            preview = self._confirm_required(
+                parsed, f"确认将 {target} 的私信会话移出列表？加 --yes 执行"
+            )
+            if preview is not None:
+                return preview
             self._call_api("hide_conversation", str(conv_id))
             result = self._messages_private(parsed)
             return self._append_notice(result, "会话已移出列表")
@@ -1909,13 +2200,21 @@ class Runtime:
 
     def _group_edit(self, parsed: ParsedCommand) -> Page:
         if len(parsed.args) < 2:
-            raise make_error("INVALID_COMMAND", "用法：gr edit <id> --title <标题> [--announcement <公告>]")
-        conv_id, _ = self._group_conv(parsed.args[1])
-        fields = {
-            key: parsed.options[key]
-            for key in ("title", "announcement", "avatar", "join_policy")
-            if key in parsed.options
-        }
+            raise make_error(
+                "INVALID_COMMAND",
+                "用法：gr edit <id> [--name <名称>] [--description <公告>]",
+            )
+        conv_id, conv = self._group_conv(parsed.args[1])
+        aliases = {"name": "title", "description": "announcement"}
+        fields: dict[str, Any] = {}
+        for key, target in aliases.items():
+            value = parsed.options.get(key)
+            if value is not None:
+                fields[target] = value
+        for key in ("title", "announcement", "avatar", "join_policy"):
+            value = parsed.options.get(key)
+            if value is not None:
+                fields[key] = value
         avatar_image = parsed.options.get("avatar-image")
         if avatar_image:
             uploaded = self.client.upload_image(str(avatar_image))
@@ -1924,9 +2223,44 @@ class Runtime:
                 raise MediaError(f"群头像上传未返回 media_id：{avatar_image}")
             fields["avatar"] = f"/api/v1/media/{media_id}/content"
         if not fields:
-            raise make_error("INVALID_COMMAND", "用法：gr edit <id> --title <标题> [--announcement <公告>]")
+            return self._group_edit_form(conv_id, conv, parsed)
         self._call_api("patch_conversation", conv_id, fields)
         return self._group_info_page(conv_id, parsed, "群资料已更新")
+
+    def _group_edit_form(
+        self, conv_id: str, conv: dict, parsed: ParsedCommand
+    ) -> Page:
+        """Open a short group-profile form instead of a bare usage error."""
+        badges = self._fetch_badges()
+        name = str(conv.get("title") or conv.get("name") or "（未填写）").strip()
+        announcement = str(conv.get("announcement") or "").strip() or "（未填写）"
+        rows = [
+            f"群名称: {name}",
+            f"群公告: {announcement}",
+            f"提交: gr edit {conv_id} --name <新名称> --description <新公告>",
+        ]
+        page = self._generic_page(
+            route=f"/group/{conv_id}/edit",
+            title="编辑群资料",
+            header=["编辑群资料"],
+            rows=rows,
+            badges=badges,
+            actions=[
+                f"gr edit {conv_id} --name <新名称>",
+                f"gr edit {conv_id} --description <新公告>",
+                "b 取消",
+                "? 帮助",
+            ],
+            empty="填写要修改的字段后提交",
+            data={
+                "view": "group_edit",
+                "tab": "edit",
+                "conv_id": conv_id,
+                "conv": conv,
+                "refresh_command": f"gr edit {conv_id}",
+            },
+        )
+        return self._navigate(page)
 
     def _group_pin(self, parsed: ParsedCommand, pinned: bool) -> Page:
         target = parsed.args[1] if len(parsed.args) > 1 else ""
@@ -2032,11 +2366,19 @@ class Runtime:
         if action == "dissolve":
             target = parsed.args[1] if len(parsed.args) > 1 else ""
             conv_id, _ = self._group_conv(target or None)
+            preview = self._confirm_required(
+                parsed, f"确认解散群聊请执行 gr dissolve {conv_id} --yes"
+            )
+            if preview is not None:
+                return preview
             self._call_api("dissolve_group", conv_id)
             result = self._cmd_groups(parse("gr"))
             return self._append_notice(result, "群聊已解散")
         conv_id, _ = self._current_group_context()
         if action == "leave":
+            preview = self._confirm_required(parsed, "确认退出群聊请执行 gr leave --yes")
+            if preview is not None:
+                return preview
             self._call_api("leave_group", conv_id)
             result = self._cmd_groups(parse("gr"))
             return self._append_notice(result, "已退出群聊")
@@ -2044,9 +2386,19 @@ class Runtime:
             raise make_error("INVALID_COMMAND", f"用法：gr {action} <用户>")
         user_id = self._resolve_group_member(conv_id, parsed.args[1])
         if action == "kick":
+            preview = self._confirm_required(
+                parsed, f"确认移出成员请执行 gr kick {user_id} --yes"
+            )
+            if preview is not None:
+                return preview
             self._call_api("remove_member", conv_id, user_id)
             return self._group_info_page(conv_id, parsed, "已移出成员")
         if action == "transfer":
+            preview = self._confirm_required(
+                parsed, f"确认转让群主请执行 gr transfer {user_id} --yes"
+            )
+            if preview is not None:
+                return preview
             self._call_api("transfer_group_owner", conv_id, user_id)
             return self._group_info_page(conv_id, parsed, "已转让群主")
         if action == "role":
@@ -2061,6 +2413,23 @@ class Runtime:
             self._call_api("set_member_role", conv_id, user_id, role)
             return self._group_info_page(conv_id, parsed, f"已设为 {role}")
         raise make_error("INVALID_COMMAND", f"未知群操作：{action}")
+
+    def _my_group_role(self, conv: dict) -> str:
+        role = str(conv.get("my_role") or "").strip().lower()
+        if role in ("owner", "admin", "member"):
+            return role
+        me = str(self._current_user_id() or "")
+        if me and str(conv.get("owner_id") or "") == me:
+            return "owner"
+        for member in conv.get("members") or []:
+            if not isinstance(member, dict):
+                continue
+            user = member.get("user") if isinstance(member.get("user"), dict) else member
+            if isinstance(user, dict) and str(user.get("id") or "") == me:
+                member_role = str(member.get("role") or user.get("role") or "").lower()
+                if member_role in ("owner", "admin", "member"):
+                    return member_role
+        return "member"
 
     def _resolve_group_member(self, conv_id: str, target: Any) -> str:
         text = str(target if target is not None else "").strip()
@@ -2301,21 +2670,31 @@ class Runtime:
         )
         page = self._add_group_hints(page)
         if tab == "info":
-            page.actions = self._with_actions(
-                page,
-                [
-                    "gr edit <id>",
-                    "gr members <id>",
-                    "gr subgroups <id>",
-                    "gr policy public|application",
+            role = self._my_group_role(conv)
+            extras = [
+                "gr edit <id>",
+                "gr members <id>",
+                "gr subgroups <id>",
+                "gr policy public|application",
+            ]
+            if role == "admin":
+                extras += [
                     "gr role <用户id> <admin|member>",
-                    "gr kick <用户id>",
-                    "gr transfer <用户id>",
-                ],
-            )
+                    "gr kick <用户id> --yes",
+                ]
+            elif role == "owner":
+                extras += [
+                    "gr role <用户id> <admin|member>",
+                    "gr kick <用户id> --yes",
+                    "gr transfer <用户id> --yes",
+                    "gr dissolve --yes",
+                ]
+            if role != "owner":
+                extras.append("gr leave --yes")
+            page.actions = self._with_actions(page, extras)
             page = self._add_page_footer_hint(
                 page,
-                "群管理: gr edit <id> · gr policy public|application · gr members <id> · gr subgroups <id> · gr role <用户id> <角色> · gr kick <用户id> · gr transfer <用户id> · gr leave · gr dissolve <id>",
+                "群管理: gr edit <id> · gr policy public|application · gr members <id> · gr subgroups <id> · gr role <用户id> <角色> · gr kick <用户id> --yes · gr transfer <用户id> --yes · gr leave --yes · gr dissolve --yes",
             )
             page = self._add_page_footer_hint(page, "群头像: gr edit <id> --avatar <URL> | --avatar-image <路径>")
         return self._navigate(page)
@@ -2323,18 +2702,37 @@ class Runtime:
     # ------------------------------------------------------------------
     # Phase 2: voice
     # ------------------------------------------------------------------
-    def _open_create_form(self, kind: str, parsed: ParsedCommand) -> Page:
+    def _open_create_form(
+        self, kind: str, parsed: ParsedCommand, *, error: str | None = None
+    ) -> Page:
         """Open the dedicated create-form builder when it is installed."""
         builders = {
-            "voice": ("build_voice_create", "/voice/create", "voice_create", "v create"),
-            "live": ("build_live_create", "/live/create", "live_create", "l create"),
-            "games": ("build_game_create", "/games/create", "game_create", "g create"),
+            "voice": (
+                "build_voice_create",
+                "/voice/create",
+                "voice_create",
+                "v create --name <名称> --visibility public|friends|group --group <群id>",
+            ),
+            "live": (
+                "build_live_create",
+                "/live/create",
+                "live_create",
+                "l create --title <标题> --description <描述>",
+            ),
+            "games": (
+                "build_game_create",
+                "/games/create",
+                "game_create",
+                "g create --name <名称> --visibility public|friends|group --group <群id>",
+            ),
         }
         builder_name, route, view, refresh = builders[kind]
         if self._factory_optional(builder_name) is None:
-            return self._create_form_page(kind)
+            return self._create_form_page(kind, error=error, draft=dict(parsed.options))
         badges = self._fetch_badges()
-        page = self._factory_make(builder_name, dict(parsed.options), badges)
+        page = self._factory_make(
+            builder_name, dict(parsed.options), badges, error=error
+        )
         page = self._decorate(
             page,
             route=route,
@@ -2342,12 +2740,22 @@ class Runtime:
             data={"view": view, "create_kind": kind, "refresh_command": refresh},
             badges=badges,
         )
-        # Builders already expose short actions; do not append long examples.
-        page.actions = self._with_actions(page, ["b 返回", "? 帮助"])
+        # Keep the builder's real submit actions; the refresh example carries
+        # the --group hint but must not replace them.
+        page.actions = self._with_actions(page, [refresh, "b 取消", "? 帮助"])
+        if error:
+            page.error = error
         return self._navigate(page)
 
-    def _create_form_page(self, kind: str) -> Page:
+    def _create_form_page(
+        self,
+        kind: str,
+        *,
+        error: str | None = None,
+        draft: dict[str, Any] | None = None,
+    ) -> Page:
         """Show a short create form instead of a bare usage error."""
+        draft = dict(draft or {})
         configs = {
             "voice": {
                 "route": "/voice/create",
@@ -2373,24 +2781,33 @@ class Runtime:
         }
         cfg = configs[kind]
         badges = self._fetch_badges()
-        rows = list(cfg["fields"]) + [f"提交: {cfg['submit']}"]
+        filled_name = str(draft.get("name") or "").strip()
+        rows: list[str] = []
+        for field in cfg["fields"]:
+            if field.startswith("名称:"):
+                rows.append(f"名称: {filled_name or '（未填写）'}（必填，≤64）")
+            else:
+                rows.append(field)
+        rows.append(f"提交: {cfg['submit']}")
         page = self._generic_page(
             route=cfg["route"],
             title=cfg["title"],
             header=[cfg["title"]],
             rows=rows,
             badges=badges,
-            actions=[cfg["action"], "b 返回", "? 帮助"],
+            actions=[cfg["action"], "b 取消", "? 帮助"],
             empty="填写必填项后提交",
-            data={"view": f"{kind}_create", "create_kind": kind},
+            data={"view": f"{kind}_create", "create_kind": kind, "draft": draft},
         )
         page = self._decorate(
             page,
             route=cfg["route"],
             title=cfg["title"],
-            data={"view": f"{kind}_create", "create_kind": kind},
+            data={"view": f"{kind}_create", "create_kind": kind, "draft": draft},
             badges=badges,
         )
+        if error:
+            page.error = error
         return self._navigate(page)
 
     def _cmd_voice(self, parsed: ParsedCommand) -> Page:
@@ -2534,7 +2951,7 @@ class Runtime:
         page.actions = self._with_actions(page, ["b 返回", "? 帮助"])
         if notice:
             page = self._append_notice(page, notice)
-        page = self._add_page_footer_hint(page, "收藏: v fav · 分享: v share --to <会话id>")
+        page = self._add_page_footer_hint(page, "收藏: v fav · 分享: v share --to <用户id|群id>")
         self._ensure_voice_ws(room_id)
         self._mark_page_media(page)
         return self._navigate(page)
@@ -2593,6 +3010,9 @@ class Runtime:
             messages = self._rows(self._call_api("list_voice_messages", room_id, limit=20))
             return self._build_voice_room_page(room, members, messages)
         if action == "leave":
+            preview = self._confirm_required(parsed, "确认离开语音房请执行 v leave --yes")
+            if preview is not None:
+                return preview
             self._call_api("leave_voice", room_id)
             page = self._voice_hub(parsed, "all")
             return self._append_notice(page, "已离开语音房（未加入音频）")
@@ -2608,6 +3028,11 @@ class Runtime:
                 raise make_error("INVALID_COMMAND", f"用法：v {action} <n|user>")
             members = self._page_has_list(self._state.current, "members")
             user_id = self._resolve_member_id(members, parsed.args[1])
+            preview = self._confirm_required(
+                parsed, f"确认{'移出' if action == 'kick' else '转让'}请执行 v {action} {user_id} --yes"
+            )
+            if preview is not None:
+                return preview
             self._call_api("voice_member_action", room_id, user_id, action)
             members = self._rows(self._call_api("list_voice_members", room_id, limit=20))
             messages = self._rows(self._call_api("list_voice_messages", room_id, limit=20))
@@ -2633,7 +3058,21 @@ class Runtime:
     def _voice_create(self, parsed: ParsedCommand) -> Page:
         name = parsed.options.get("name") or (parsed.args[1] if len(parsed.args) > 1 else "")
         if not name:
-            return self._open_create_form("voice", parsed)
+            error = (
+                "名称必填，语音房未创建；已填字段已保留。"
+                if parsed.options
+                else None
+            )
+            return self._open_create_form("voice", parsed, error=error)
+        visibility = str(parsed.options.get("visibility") or "").lower()
+        if visibility == "group" and not (
+            parsed.options.get("group") or parsed.options.get("group_id")
+        ):
+            return self._open_create_form(
+                "voice",
+                parsed,
+                error="可见群必填，语音房未创建；已填字段已保留。",
+            )
         payload: dict[str, Any] = {"name": str(name), "idempotency_key": uuid.uuid4().hex}
         for key in ("visibility", "topic", "description"):
             if key in parsed.options:
@@ -2671,6 +3110,9 @@ class Runtime:
             room_id = ""
         if not room_id:
             raise make_error("INVALID_COMMAND", "用法：v delete <id>")
+        preview = self._confirm_required(parsed, f"确认删除语音房请执行 v delete {room_id} --yes")
+        if preview is not None:
+            return preview
         self._call_api("delete_voice_room", room_id)
         result = self._voice_hub(parsed, "mine")
         return self._append_notice(result, "语音房已删除")
@@ -2842,7 +3284,7 @@ class Runtime:
         )
         if notice:
             page = self._append_notice(page, notice)
-        page = self._add_page_footer_hint(page, "收藏: l fav · 分享: l share --to <会话id>")
+        page = self._add_page_footer_hint(page, "收藏: l fav · 分享: l share --to <用户id|群id>")
         self._ensure_live_ws(room_id)
         self._mark_page_media(page)
         return self._navigate(page)
@@ -3033,7 +3475,12 @@ class Runtime:
     def _live_create(self, parsed: ParsedCommand) -> Page:
         title = parsed.options.get("title") or (parsed.args[1] if len(parsed.args) > 1 else "")
         if not title:
-            return self._open_create_form("live", parsed)
+            error = (
+                "标题必填，直播间未创建；已填字段已保留。"
+                if parsed.options
+                else None
+            )
+            return self._open_create_form("live", parsed, error=error)
         payload: dict[str, Any] = {"title": str(title), "idempotency_key": uuid.uuid4().hex}
         for key in ("description", "visibility"):
             if key in parsed.options:
@@ -3269,14 +3716,18 @@ class Runtime:
         )
         # Builder applies author-only edit/delete; keep comment/reply always.
         is_author = bool(post.get("is_author") or (page.data or {}).get("is_author"))
-        extra_actions = ["p comment <内容>", "p reply <评论id> <内容>"]
+        extra_actions = [
+            "p comment <内容>",
+            "p comment --image <路径> <内容>",
+            "p reply <评论id> <内容>",
+        ]
         if is_author:
             extra_actions.extend(["p edit", "p delete --yes"])
         page.actions = self._with_actions(
             page, extra_actions + ["b 返回", "r 刷新", "? 帮助"]
         )
         page = self._add_page_footer_hint(
-            page, "收藏: p fav · 分享: p share --to <会话id> · 图片评论: p comment <内容> --image <路径>"
+            page, "收藏: p fav · 分享: p share --to <用户id|群id> · 图片评论: p comment --image <路径> <内容>"
         )
         self._mark_page_media(page)
         return self._navigate(page)
@@ -3295,20 +3746,39 @@ class Runtime:
         return post_id, {}
 
     def _post_create(self, parsed: ParsedCommand) -> Page:
-        title = parsed.options.get("title") or ""
-        content = parsed.options.get("content") or parsed.options.get("body") or ""
-        if not title or not content:
+        title = str(parsed.options.get("title") or "").strip()
+        content = str(
+            parsed.options.get("content") or parsed.options.get("body") or ""
+        ).strip()
+        missing = [label for label, value in (("标题", title), ("正文", content)) if not value]
+        if missing:
+            # A form submit with missing required fields must say what is
+            # missing instead of silently returning the untouched form.
+            error = "、".join(missing) + "必填，内容未发布；已填字段已保留。"
+            draft = {
+                "title": title,
+                "body": content,
+                "visibility": parsed.options.get("visibility") or "",
+            }
             badges = self._fetch_badges()
             if self._factory_optional("build_post_editor") is not None:
-                page = self._factory_make("build_post_editor", None, badges, group=None)
+                page = self._factory_make(
+                    "build_post_editor", None, badges, group=None, values=draft
+                )
                 page = self._decorate(
                     page,
                     route=page.route or "/posts/new",
                     title=page.title or "发布帖子",
-                    data={"view": "post_create", "refresh_command": "p create"},
+                    data={"view": "post_create", "refresh_command": "p create", "draft": draft},
                     badges=badges,
                 )
-                page.actions = self._with_actions(page, ["b 取消", "? 帮助"])
+                page.actions = [
+                    "p create",
+                    "p create --title <标题> --content <正文>",
+                    "b 取消",
+                    "? 帮助",
+                ]
+                page.error = error
                 return self._navigate(page)
             page = self._generic_page(
                 route="/posts/create",
@@ -3320,14 +3790,21 @@ class Runtime:
                     "提交: p create --title <标题> --content <正文>",
                 ],
                 badges=badges,
-                actions=["p create --title <标题>", "b 返回", "? 帮助"],
+                actions=[
+                    "p create",
+                    "p create --title <标题> --content <正文>",
+                    "b 取消",
+                    "? 帮助",
+                ],
                 empty="填写标题和正文后提交",
-                data={"view": "post_create"},
+                data={"view": "post_create", "draft": draft},
             )
             page = self._decorate(
                 page, route="/posts/create", title="发帖",
-                data={"view": "post_create", "refresh_command": "p create"}, badges=badges,
+                data={"view": "post_create", "refresh_command": "p create", "draft": draft},
+                badges=badges,
             )
+            page.error = error
             return self._navigate(page)
         payload: dict[str, Any] = {
             "title": str(title),
@@ -3359,9 +3836,12 @@ class Runtime:
         page = self._state.current
         data = dict(page.data or {}) if page is not None else {}
         post = data.get("post")
-        if data.get("view") != "post" or not isinstance(post, dict):
+        if data.get("view") not in ("post", "post_edit") or not isinstance(post, dict):
             raise make_error("INVALID_COMMAND", "当前页面不是帖子详情")
-        return str(data.get("post_id") or post.get("id")), post
+        post_id = data.get("post_id") or post.get("id")
+        if post_id is None:
+            raise make_error("NOT_FOUND", "帖子缺少 id")
+        return str(post_id), post
 
     def _post_edit(self, parsed: ParsedCommand) -> Page:
         if len(parsed.args) > 1:
@@ -3388,7 +3868,12 @@ class Runtime:
                     },
                     badges=badges,
                 )
-                page.actions = self._with_actions(page, ["b 取消", "? 帮助"])
+                page.actions = [
+                    "p edit",
+                    "p edit --title <标题> --content <正文>",
+                    "b 取消",
+                    "? 帮助",
+                ]
                 return self._navigate(page)
             page = self._generic_page(
                 route=f"/posts/{post_id}/edit",
@@ -3435,6 +3920,11 @@ class Runtime:
         comment_id = comment.get("id") or comment.get("comment_id")
         if comment_id is None:
             raise make_error("NOT_FOUND", "评论缺少 id")
+        preview = self._confirm_required(
+            parsed, f"确认删除请执行 p del-comment {comment_id} --yes"
+        )
+        if preview is not None:
+            return preview
         self._call_api("delete_comment", post_id, comment_id)
         return self._open_post(post_id, parsed)
 
@@ -3586,13 +4076,11 @@ class Runtime:
             },
             badges=badges,
         )
-        # Builder owns the role-aware action matrix (owner/member/non-member).
-        page.actions = [
-            "g delete --yes" if str(action).strip() == "g delete" else action
-            for action in (page.actions or [])
-        ]
+        # Builder owns the role-aware action matrix (owner/member/non-member);
+        # `g delete` stays the preview step, `--yes` is only the confirmation
+        # form the runtime asks for after that.
         page.actions = self._with_actions(page, ["b 返回", "? 帮助"])
-        page = self._add_page_footer_hint(page, "收藏: g fav · 分享: g share --to <会话id>")
+        page = self._add_page_footer_hint(page, "收藏: g fav · 分享: g share --to <用户id|群id>")
         if notice:
             page = self._append_notice(page, notice)
         return self._navigate(page)
@@ -3612,6 +4100,9 @@ class Runtime:
             members = self._rows(self._call_api("list_game_members", room_id, limit=20))
             return self._build_game_room_page(room, members)
         if action == "leave":
+            preview = self._confirm_required(parsed, "确认离开桌游室请执行 g leave --yes")
+            if preview is not None:
+                return preview
             self._call_api("leave_game", room_id)
             result = self._games_hub(parsed, "all")
             return self._append_notice(result, "已离开桌游室")
@@ -3620,14 +4111,20 @@ class Runtime:
                 raise make_error("INVALID_COMMAND", f"用法：g {action} <用户id>")
             members = self._page_has_list(self._state.current, "members")
             user_id = self._resolve_member_id(members, parsed.args[1])
+            preview = self._confirm_required(
+                parsed, f"确认{'移出' if action == 'kick' else '转让'}请执行 g {action} {user_id} --yes"
+            )
+            if preview is not None:
+                return preview
             self._call_api("kick_game" if action == "kick" else "transfer_game", room_id, user_id)
             members = self._rows(self._call_api("list_game_members", room_id, limit=20))
             return self._build_game_room_page(
                 room, members, notice=f"已{'移出' if action == 'kick' else '转让'}"
             )
         if action == "delete":
-            if "yes" not in parsed.flags:
-                return self._append_notice(copy.deepcopy(self._state.current), "确认删除请执行 g delete --yes")
+            preview = self._confirm_required(parsed, "确认删除请执行 g delete --yes")
+            if preview is not None:
+                return preview
             self._call_api("delete_game", room_id)
             result = self._games_hub(parsed, "mine")
             return self._append_notice(result, "桌游室已删除")
@@ -3636,7 +4133,21 @@ class Runtime:
     def _game_create(self, parsed: ParsedCommand) -> Page:
         name = parsed.options.get("name") or (parsed.args[1] if len(parsed.args) > 1 else "")
         if not name:
-            return self._open_create_form("games", parsed)
+            error = (
+                "名称必填，桌游室未创建；已填字段已保留。"
+                if parsed.options
+                else None
+            )
+            return self._open_create_form("games", parsed, error=error)
+        visibility = str(parsed.options.get("visibility") or "").lower()
+        if visibility == "group" and not (
+            parsed.options.get("group") or parsed.options.get("group_id")
+        ):
+            return self._open_create_form(
+                "games",
+                parsed,
+                error="可见群必填，桌游室未创建；已填字段已保留。",
+            )
         payload: dict[str, Any] = {"name": str(name), "idempotency_key": uuid.uuid4().hex}
         for key in ("visibility", "category"):
             if key in parsed.options:
@@ -3681,16 +4192,42 @@ class Runtime:
         if "history" in parsed.flags:
             return self._search_page("", {}, "all")
         if sub == "open":
-            if len(args) < 2:
-                raise make_error("INVALID_COMMAND", "用法：s open <结果id>")
-            return self._open_search_result(args[1], parsed)
+            rest = args[1:]
+            if not rest:
+                raise make_error(
+                    "INVALID_COMMAND",
+                    "用法：s open <类型> <编号>（如 s open game 5）或 s open <编号> --type <类型>",
+                )
+            type_hint = None
+            first = str(rest[0]).lower()
+            if len(rest) >= 2 and (first in self._SEARCH_KIND_ALIASES or first == "all"):
+                type_hint = self._SEARCH_KIND_ALIASES.get(first)
+                target = rest[1]
+            else:
+                target = rest[0]
+                raw_type = parsed.options.get("type") or parsed.options.get("as")
+                if raw_type is not None and str(raw_type).lower() not in ("", "all"):
+                    type_hint = self._SEARCH_KIND_ALIASES.get(str(raw_type).lower())
+                    if not type_hint:
+                        raise make_error(
+                            "INVALID_COMMAND",
+                            "s open --type 只支持 user|group|post|live|voice|game"
+                            "（也接受 users/groups/posts/lives/voices/games）",
+                        )
+            return self._open_search_result(target, parsed, type_hint=type_hint)
         if sub == "next":
             return self._search_next(parsed)
         query = parsed.options.get("query") or parsed.options.get("text") or " ".join(args)
         query = str(query or "").strip()
         if not query:
             return self._search_page("", {}, "all")
-        type_filter = self._choice(parsed.options.get("type"), self.SEARCH_TYPES, "搜索类型")
+        raw_filter = parsed.options.get("type")
+        if raw_filter is not None:
+            normalised = str(raw_filter).lower()
+            type_filter = self._SEARCH_KIND_ALIASES.get(normalised, normalised)
+        else:
+            type_filter = None
+        type_filter = self._choice(type_filter, self.SEARCH_TYPES, "搜索类型")
         data = self._call_api(
             "search_all", query, type_filter=None if type_filter == "all" else type_filter, limit=20
         )
@@ -3740,6 +4277,11 @@ class Runtime:
         for type_name, rows in results.items():
             for row in rows:
                 flat.append({"type": type_name, "item": row})
+        self._last_search_index = flat
+        origin_page = self._state.current
+        origin_route = str(getattr(origin_page, "route", "") or "")
+        if origin_route == "/search":
+            origin_route = str((origin_page.data or {}).get("origin_route") or "")
         page = self._decorate(
             page,
             route="/search",
@@ -3753,6 +4295,7 @@ class Runtime:
                 "history": history,
                 "has_more": has_more,
                 "next_cursor": cursor,
+                "origin_route": origin_route,
                 "badges": dict(badges),
                 "refresh_command": f"s {self._quote_token(query)} --type {type_filter}" if query else "s --history",
             },
@@ -3760,43 +4303,124 @@ class Runtime:
         )
         page.actions = self._with_actions(
             page,
-            ["s <关键词>", "s open <结果id>", "s next", "s --history", "b 返回", "? 帮助"],
+            [
+                "s <关键词>",
+                "s open <类型> <编号>",
+                "s open <结果id>",
+                "s next",
+                "s --history",
+                "b 返回",
+                "? 帮助",
+            ],
         )
         if notice:
             page = self._append_notice(page, notice)
         return self._navigate(page)
 
-    def _open_search_result(self, target: Any, parsed: ParsedCommand) -> Page:
+    _SEARCH_KIND_ALIASES = {
+        "user": "user",
+        "users": "user",
+        "group": "group",
+        "groups": "group",
+        "post": "post",
+        "posts": "post",
+        "live": "live",
+        "lives": "live",
+        "live_room": "live",
+        "voice": "voice",
+        "voices": "voice",
+        "voice_room": "voice",
+        "game": "game",
+        "games": "game",
+        "boardgame": "game",
+    }
+
+    def _search_rows(self) -> list[dict]:
+        """Rows of the last search, available after leaving the search page."""
         page = self._state.current
         data = dict(page.data or {}) if page is not None else {}
-        target_id = str(target)
-        flat = list(data.get("result_index") or [])
-        entry = None
-        for row in flat:
-            item = row.get("item") if isinstance(row.get("item"), dict) else {}
-            public_id = item.get("short_id") if row.get("type") in ("user", "users") else None
-            if str(public_id or self._id_of(item) or row.get("id") or "") == target_id:
-                entry = row
-                break
-        if entry is None:
-            raise make_error("NOT_FOUND", f"没有 id={target} 的搜索结果")
-        type_name = str(entry.get("type") or "").lower()
-        item = entry.get("item") if isinstance(entry.get("item"), dict) else {}
-        item_id = (item.get("short_id") or self._id_of(item)) if type_name in ("user", "users") else self._id_of(item)
-        if type_name in ("user", "users"):
-            return self._open_user_profile(item_id, parsed)
-        if type_name in ("group", "groups"):
-            conv = self._conversation_detail(str(item_id))
+        if str(data.get("view") or "") == "search":
+            rows = list(data.get("result_index") or [])
+            if rows:
+                self._last_search_index = rows
+                return rows
+        return list(getattr(self, "_last_search_index", []) or [])
+
+    def _open_search_ref(self, kind: str, target_id: str, parsed: ParsedCommand) -> Page:
+        """Open one object by canonical search type, even outside the search page."""
+        if kind == "user":
+            return self._open_user_profile(target_id, parsed)
+        if kind == "group":
+            conv = self._conversation_detail(str(target_id))
             return self._build_conversation_page(conv, push=True)
-        if type_name in ("post", "posts"):
-            return self._open_post(str(item_id), parsed)
-        if type_name in ("live", "live_room"):
-            return self._open_live_room(str(item_id), parsed)
-        if type_name in ("voice", "voice_room"):
-            return self._open_voice_room(str(item_id), parsed)
-        if type_name in ("game", "games", "boardgame"):
-            return self._open_game_room(str(item_id), parsed)
-        raise make_error("UNSUPPORTED", f"搜索结果类型暂不支持：{type_name}")
+        if kind == "post":
+            return self._open_post(str(target_id), parsed)
+        if kind == "live":
+            return self._open_live_room(str(target_id), parsed)
+        if kind == "voice":
+            return self._open_voice_room(str(target_id), parsed)
+        if kind == "game":
+            return self._open_game_room(str(target_id), parsed)
+        raise make_error("UNSUPPORTED", f"搜索结果类型暂不支持：{kind}")
+
+    def _open_search_result(
+        self, target: Any, parsed: ParsedCommand, type_hint: str | None = None
+    ) -> Page:
+        target_id = str(target)
+        hint = self._SEARCH_KIND_ALIASES.get(str(type_hint or "").lower())
+        rows = self._search_rows()
+
+        matches: list[tuple[str, dict]] = []
+        for row in rows:
+            kind = self._SEARCH_KIND_ALIASES.get(str(row.get("type") or "").lower())
+            if not kind:
+                continue
+            if hint and kind != hint:
+                continue
+            item = row.get("item") if isinstance(row.get("item"), dict) else {}
+            public_id = item.get("short_id") if kind == "user" else None
+            row_id = str(public_id or self._id_of(item) or row.get("id") or "")
+            if row_id == target_id:
+                matches.append((kind, item))
+
+        distinct = {kind for kind, _ in matches}
+        if len(distinct) > 1:
+            labels = "、".join(
+                f"{label}（s open {kind} {target_id}）"
+                for kind, label in (
+                    ("user", "用户"),
+                    ("group", "群聊"),
+                    ("post", "帖子"),
+                    ("live", "直播间"),
+                    ("voice", "语音房"),
+                    ("game", "桌游室"),
+                )
+                if kind in distinct
+            )
+            raise make_error(
+                "INVALID_COMMAND",
+                f"搜索结果编号 {target_id} 同时属于多种类型：{labels}；请带类型重新打开",
+            )
+        if matches:
+            kind, item = matches[0]
+            item_id = (item.get("short_id") or self._id_of(item)) if kind == "user" else self._id_of(item)
+            return self._open_search_ref(kind, str(item_id), parsed)
+
+        # No cached row: a typed reference is still fully usable after the
+        # search page is gone (e.g. `s open game 5`).
+        if hint:
+            return self._open_search_ref(hint, target_id, parsed)
+        if not rows:
+            raise make_error(
+                "NOT_FOUND",
+                f"没有 id={target_id} 的搜索结果；离开搜索页后请用完整引用："
+                "s open <类型> <编号>（user|group|post|live|voice|game）",
+            )
+        raise make_error(
+            "NOT_FOUND",
+            f"搜索结果中没有 [{target_id}]；请复制结果行里的「[类型 编号]」引用，"
+            "或使用 s open <类型> <编号>",
+        )
 
     def _search_next(self, parsed: ParsedCommand) -> Page:
         page = self._state.current
@@ -3897,24 +4521,43 @@ class Runtime:
                 raise MediaError(f"头像上传未返回 media_id：{avatar_image}")
             payload["avatar"] = f"/api/v1/media/{media_id}/content"
         if not payload:
-            me_id = self._current_user_id()
-            user = dict(self._call_api("get_user", me_id) or {}) if me_id else {}
-            badges = self._fetch_badges()
-            if self._factory_optional("build_profile_editor") is not None:
-                page = self._factory_make("build_profile_editor", user, badges)
-                page = self._decorate(
-                    page,
-                    route="/profile/edit",
-                    title=page.title or "编辑资料",
-                    data={
-                        "view": "profile_edit",
-                        "user": user,
-                        "refresh_command": "me edit",
-                    },
-                    badges=badges,
-                )
-                page.actions = self._with_actions(page, ["b 返回", "? 帮助"])
-                return self._navigate(page)
+            return self._me_edit_form(parsed)
+        try:
+            self._call_api("update_profile", payload)
+        except Exception as exc:
+            return self._me_edit_form(parsed, error=str(exc))
+        result = self._open_me_profile(parsed)
+        return self._append_notice(result, "资料已更新")
+
+    def _me_edit_form(self, parsed: ParsedCommand, error: str | None = None) -> Page:
+        me_id = self._current_user_id()
+        user = dict(self._call_api("get_user", me_id) or {}) if me_id else {}
+        values = dict(parsed.options)
+        badges = self._fetch_badges()
+        form_actions = [
+            "me edit --nickname <昵称> --bio <签名>",
+            "me edit --avatar <URL>",
+            "me edit --avatar-image <路径>",
+            "me status",
+            "b 取消",
+            "? 帮助",
+        ]
+        if self._factory_optional("build_profile_editor") is not None:
+            page = self._factory_make("build_profile_editor", user, badges, values=values)
+            page = self._decorate(
+                page,
+                route="/profile/edit",
+                title=page.title or "编辑资料",
+                data={
+                    "view": "profile_edit",
+                    "user": user,
+                    "values": values,
+                    "refresh_command": "me edit",
+                },
+                badges=badges,
+            )
+            page.actions = self._with_actions(page, form_actions)
+        else:
             page = self._generic_page(
                 route="/profile/edit",
                 title="编辑资料",
@@ -3926,18 +4569,18 @@ class Runtime:
                     "提交: me edit --nickname <昵称> --bio <签名>",
                 ],
                 badges=badges,
-                actions=["me edit --nickname <昵称>", "b 返回", "? 帮助"],
+                actions=form_actions,
                 empty="没有可编辑字段",
-                data={"view": "profile_edit", "user": user},
+                data={"view": "profile_edit", "user": user, "values": values},
             )
             page = self._decorate(
                 page, route="/profile/edit", title="编辑资料",
-                data={"view": "profile_edit", "user": user, "refresh_command": "me edit"}, badges=badges,
+                data={"view": "profile_edit", "user": user, "values": values, "refresh_command": "me edit"},
+                badges=badges,
             )
-            return self._navigate(page)
-        self._call_api("update_profile", payload)
-        result = self._open_me_profile(parsed)
-        return self._append_notice(result, "资料已更新")
+        if error:
+            page.error = error
+        return self._navigate(page)
 
     def _me_status(self, parsed: ParsedCommand) -> Page:
         value = parsed.options.get("status") or " ".join(parsed.args[1:])
@@ -4148,6 +4791,8 @@ class Runtime:
         relationship = dict(relationship) if isinstance(relationship, dict) else {}
         posts = self._rows(self._call_api("list_posts", owner=canonical_id, limit=20))
         badges = self._fetch_badges()
+        previous = self._state.current
+        origin_route = str(getattr(previous, "route", "") or "")
         page = self._factory_make("build_user_profile", user, relationship, posts, badges)
         page = self._decorate(
             page,
@@ -4159,21 +4804,21 @@ class Runtime:
                 "relationship": relationship,
                 "posts": posts,
                 "badges": dict(badges),
+                "origin_route": origin_route if origin_route and not origin_route.startswith("/user/") else "",
                 "refresh_command": f"user {public_id}",
             },
             badges=badges,
         )
-        page.actions = self._with_actions(
-            page,
-            [
-                f"user friend {public_id}",
-                f"user message {public_id}",
-                f"p user {public_id}",
-                "b 返回",
-                "r 刷新",
-                "? 帮助",
-            ],
-        )
+        relation = str(relationship.get("relation") or relationship.get("status") or "").lower()
+        extras: list[str] = []
+        if relation == "friend":
+            extras.append(f"user message {public_id}")
+        elif relation == "pending_received":
+            extras.append("m requests")
+        elif relation in ("", "none"):
+            extras.extend([f"user friend {public_id}", f"user message {public_id}"])
+        extras.extend([f"p user {public_id}", "b 返回", "r 刷新", "? 帮助"])
+        page.actions = self._with_actions(page, extras)
         return self._navigate(page)
 
     def _peer_public_id(self, conversation: dict) -> str:
@@ -4249,9 +4894,12 @@ class Runtime:
             return self._send_payload_on_page(page, payload)
         raise make_error("UNSUPPORTED", "暂不支持消息类型：" + msg_type)
 
-    def _open_private_with_user(self, user_id: str, parsed: ParsedCommand) -> Page:
-        conversations = self._list_conversations("private")
-        for conv in conversations:
+    def _private_conversation_for_user(self, user_id: str) -> dict | None:
+        """Find (or create) the private conversation whose peer is `user_id`."""
+        target = str(user_id or "").strip()
+        if not target:
+            return None
+        for conv in self._list_conversations("private"):
             ids = set()
             peer = conv.get("peer")
             if isinstance(peer, dict):
@@ -4264,14 +4912,19 @@ class Runtime:
                     for key in ("id", "short_id"):
                         if user.get(key) is not None:
                             ids.add(str(user.get(key)))
-            if str(user_id) in ids:
-                detail = self._conversation_detail(str(conv.get("id")), fallback=conv)
-                return self._navigate(self._build_conversation_page(detail, push=False))
+            if target in ids:
+                return self._conversation_detail(str(conv.get("id")), fallback=conv)
         opener = self._api("open_private_conversation")
         if opener is not None:
-            conv = self._call_api("open_private_conversation", user_id)
+            conv = self._call_api("open_private_conversation", target)
             if isinstance(conv, dict) and conv.get("id") is not None:
-                return self._navigate(self._build_conversation_page(conv, push=False))
+                return conv
+        return None
+
+    def _open_private_with_user(self, user_id: str, parsed: ParsedCommand) -> Page:
+        conv = self._private_conversation_for_user(str(user_id))
+        if conv is not None:
+            return self._navigate(self._build_conversation_page(conv, push=False))
         raise make_error(
             "NOT_FOUND",
             "还没有与该用户的私信会话；请先在消息中心发起私信（网页/手机端）后再用 user message",
@@ -4391,7 +5044,15 @@ class Runtime:
         title = self._share_title(share_type, target_id)
         if not title:
             raise make_error("INVALID_COMMAND", "目标缺少标题，无法生成分享卡片")
-        conv = self._resolve_conversation(conversation)
+        try:
+            conv = self._resolve_conversation(conversation)
+        except Exception as exc:
+            # The page action says "分享到 <用户id|群id>".  A bare user id is
+            # resolved to that user's private conversation; group ids already
+            # resolve through _resolve_conversation above.
+            conv = self._private_conversation_for_user(conversation)
+            if conv is None:
+                raise exc
         conv_id = str(conv.get("id") or conv.get("conversation_id") or "")
         if not conv_id:
             raise make_error("NOT_FOUND", "目标会话缺少 id")
@@ -4416,12 +5077,12 @@ class Runtime:
     def _cmd_share(self, parsed: ParsedCommand) -> Page:
         args = list(parsed.args)
         if len(args) < 2:
-            raise make_error("INVALID_COMMAND", "用法：share <type> <id> --to <会话>")
+            raise make_error("INVALID_COMMAND", "用法：share <type> <id> --to <用户id|群id>")
         target_type = str(args[0]).lower()
         target_id = str(args[1])
         to = parsed.options.get("to")
         if not to:
-            raise make_error("INVALID_COMMAND", "缺少 --to <会话>")
+            raise make_error("INVALID_COMMAND", "缺少 --to <用户id|群id>")
         return self._share_to(target_type, target_id, str(to), parsed)
 
     def _share_current(self, kind: str, parsed: ParsedCommand) -> Page:
@@ -4429,7 +5090,7 @@ class Runtime:
         to = parsed.options.get("to")
         prefix = {"post": "p", "voice": "v", "live": "l", "game": "g"}.get(kind, kind)
         if not to:
-            raise make_error("INVALID_COMMAND", f"用法：{prefix} share --to <会话>")
+            raise make_error("INVALID_COMMAND", f"用法：{prefix} share --to <用户id|群id>")
         return self._share_to(kind, target_id, str(to), parsed)
 
     def _favorites_hub(self, parsed: ParsedCommand, type_filter: str) -> Page:
@@ -4438,6 +5099,7 @@ class Runtime:
             "list_favorites", type=None if type_filter == "all" else type_filter, limit=20
         )
         items, has_more, cursor = self._paged(envelope)
+        items = [self._normalise_favorite_item(item) for item in items]
         page = self._factory_make(
             "build_favorites", items, badges, type_filter=type_filter
         )
@@ -4465,24 +5127,77 @@ class Runtime:
         page = self._add_page_footer_hint(page, "添加收藏: fav add <type> <id>")
         return self._navigate(page)
 
-    def _favorite_entry(self, target: Any, page: Page | None) -> dict:
+    @staticmethod
+    def _normalise_favorite_item(item: dict) -> dict:
+        row = dict(item)
+        target = row.get("target") if isinstance(row.get("target"), dict) else {}
+        type_name = str(
+            row.get("type")
+            or row.get("favorite_type")
+            or row.get("target_type")
+            or target.get("type")
+            or ""
+        ).lower()
+        row["type"] = type_name
+        row["target_type"] = type_name
+        target_id = (
+            row.get("target_id")
+            or target.get("id")
+            or (row.get("id") if not target else None)
+        )
+        if target_id is not None:
+            row["target_id"] = str(target_id)
+        available = row.get("available")
+        if available is None:
+            available = target.get("available")
+        row["available"] = True if available is None else bool(available)
+        reason = (
+            row.get("unavailable_reason")
+            or row.get("reason")
+            or target.get("unavailable_reason")
+            or target.get("reason")
+            or ""
+        )
+        if reason:
+            row["unavailable_reason"] = str(reason)
+        return row
+
+    def _favorite_entry(self, target: Any, page: Page | None, allow_fetch: bool = True) -> dict:
         items = self._page_has_list(page, "items") if page is not None else []
         target_id = str(target)
-        for item in items:
-            target_obj = item.get("target") if isinstance(item.get("target"), dict) else item
-            keys = (
-                item.get("id"),
-                item.get("favorite_id"),
-                self._id_of(target_obj),
-                item.get("target_id"),
-            )
-            if any(value is not None and str(value) == target_id for value in keys):
-                return item
+
+        def match(rows: list[dict]) -> dict | None:
+            for item in rows:
+                target_obj = item.get("target") if isinstance(item.get("target"), dict) else item
+                keys = (
+                    item.get("id"),
+                    item.get("favorite_id"),
+                    self._id_of(target_obj),
+                    item.get("target_id"),
+                )
+                if any(value is not None and str(value) == target_id for value in keys):
+                    return item
+            return None
+
+        found = match(items)
+        if found is not None:
+            return found
+        if allow_fetch:
+            # Favorites are addressable from every page: fall back to the
+            # server list instead of requiring the favorites page to be open.
+            envelope = self._call_api("list_favorites", type=None, limit=100)
+            fetched, _has_more, _cursor = self._paged(envelope)
+            found = match([self._normalise_favorite_item(row) for row in fetched])
+            if found is not None:
+                return found
         raise make_error("NOT_FOUND", f"没有 id={target} 的收藏")
 
     def _open_favorite(self, target: Any, parsed: ParsedCommand) -> Page:
         page = self._state.current
-        item = self._favorite_entry(target, page)
+        item = self._normalise_favorite_item(self._favorite_entry(target, page))
+        if item.get("available") is False:
+            reason = str(item.get("unavailable_reason") or "原内容已删除或不可见")
+            raise make_error("NOT_FOUND", f"收藏不可用：{reason}")
         type_name = str(item.get("type") or item.get("favorite_type") or item.get("target_type") or "").lower()
         target_obj = item.get("target") if isinstance(item.get("target"), dict) else item
         target_id = self._id_of(target_obj) or self._id_of(item)
@@ -4563,7 +5278,7 @@ class Runtime:
         push: bool = False,
         badges: dict | None = None,
     ) -> Page:
-        messages = self._sort_messages(messages)
+        messages = self._annotate_message_identity(self._sort_messages(messages))
         badges = badges if badges is not None else self._fetch_badges()
         if conv_type == "group" and subgroup_id is not None:
             conv = dict(conv)
@@ -4654,6 +5369,7 @@ class Runtime:
                 "subgroups": subgroups,
                 "badges": dict(badges),
                 "draft": self._state.drafts.get(conv_id),
+                "current_user_id": self._current_user_id(),
             }
         )
         page = self._decorate(
@@ -5014,17 +5730,26 @@ class Runtime:
         return result
 
     def _cmd_status(self, parsed: ParsedCommand) -> Page:
+        """Return the status bar only, without disturbing the current page."""
         badges = self._fetch_badges(strict=True)
         current = self._state.current
-        page = copy.deepcopy(current) if current is not None else self._blank_page()
-        if current is None:
-            page.route = "/status"
-            page.title = "状态"
-        self._apply_status(page, badges)
-        page.data = dict(page.data or {})
-        page.data["status_only"] = True
-        if current is None:
-            page.text = page.status.render()
+        page = copy.deepcopy(current) if current is not None else Page(route="/home", title="主页")
+        page.route = str(getattr(current, "route", "") or "/home")
+        page.title = str(getattr(current, "title", "") or "状态")
+        page.actions = []
+        page.status = status_from_badges(
+            badges,
+            connection=self._state.connection or "online",
+            clock=self._safe_clock() or self._clock(),
+        )
+        page.text = page.status.render()
+        # `st` must be status-only output: dropping the old block/footer data
+        # also keeps the renderer from re-rendering the previous page body.
+        page.data = {
+            "status_only": True,
+            "keep_current": True,
+            "_blocks": [{"kind": "line", "text": line} for line in page.text.splitlines()],
+        }
         return page
 
     def _cmd_wait(self, parsed: ParsedCommand, timeout: float = 15) -> Page:
@@ -5039,10 +5764,31 @@ class Runtime:
             badges = self._fetch_badges(strict=False)
         current = self._state.current
         page = copy.deepcopy(current) if current is not None else self._blank_page()
+        # Chat pages can really refresh their message window; other pages keep
+        # their content and get an explicit result banner so `wait` never ends
+        # silently.
+        if changed and current is not None and (current.data or {}).get("conv_id"):
+            try:
+                page = self._reload_page(current)
+            except Exception:
+                page = copy.deepcopy(current)
         self._apply_status(page, badges)
         page.data = dict(page.data or {})
         page.data["wait"] = "changed" if changed else "timeout"
         page.data["wait_timed_out"] = not changed
+        if changed:
+            notice = f"✅ 收到新变化，页面已刷新（等待 {seconds:g}s 内）"
+        else:
+            notice = f"⏳ 等待超时：{seconds:g}s 内没有新消息或页面变化；可继续 r 刷新"
+        blocks = list(page.data.get("_blocks") or [])
+        page.data["_blocks"] = [
+            {"kind": "line", "text": notice},
+            {"kind": "line", "text": ""},
+        ] + blocks
+        page.data["footer"] = [notice] + list(page.data.get("footer") or [])
+        # Keep a plain-text result even if a custom renderer stops consuming
+        # _blocks; `wait` must always say whether it timed out or changed.
+        page.text = notice + ("\n\n" + page.text if page.text else "")
         if current is None:
             page.route = "/status"
             page.title = "状态"
@@ -5051,13 +5797,17 @@ class Runtime:
 
     def _cmd_help(self, parsed: ParsedCommand) -> Page:
         topic = parsed.args[0] if parsed.args else None
-        requested = str(topic or "").strip().lower()
-        if requested and requested not in HELP_TOPICS and requested != "common":
+        requested = resolve_topic(str(topic)) if topic else None
+        if requested and requested not in HELP_TOPICS:
+            allowed = list(HELP_TOPICS)
+            allowed.extend(alias for alias in HELP_ALIASES if alias not in allowed)
             raise make_error(
                 "INVALID_COMMAND",
-                "帮助主题：" + " | ".join(list(HELP_TOPICS) + ["common"]),
+                "帮助主题：" + " | ".join(allowed),
             )
         text = help_text(requested or None)
+        previous = self._state.current
+        origin_route = str(getattr(previous, "route", "") or "")
         page = Page(route="/help", title="帮助", text=text)
         page.data = {"_blocks": [{"kind": "line", "text": line} for line in text.splitlines()]}
         page = self._decorate(
@@ -5068,6 +5818,7 @@ class Runtime:
                 "nav": HELP_NAV,
                 "header": ["帮助 · Phase 2" + (f" · {requested}" if requested else "")],
                 "location": "Ayla / 帮助",
+                "origin_route": origin_route if origin_route and origin_route != "/help" else "",
                 "refresh_command": None,
             },
         )
@@ -5185,6 +5936,37 @@ class Runtime:
             return self._list_conversations("private")
         return []
 
+    @staticmethod
+    def _last_visible_message(conv: dict) -> dict:
+        """Last non-recalled message with visible content, newest first."""
+        candidates: list[dict] = []
+        last = conv.get("last_message")
+        if isinstance(last, dict):
+            candidates.append(last)
+        elif isinstance(last, str) and last.strip():
+            return {"preview": last.strip()}
+        messages = conv.get("messages")
+        if isinstance(messages, list):
+            candidates.extend(
+                message for message in reversed(messages) if isinstance(message, dict)
+            )
+        for message in candidates:
+            if str(message.get("status") or "") == "recalled":
+                continue
+            content = (
+                message.get("content")
+                or message.get("text")
+                or message.get("preview")
+                or ""
+            )
+            if not str(content).strip():
+                message_type = str(message.get("type") or "")
+                if message_type and message_type != "text":
+                    content = f"[{message_type}]"
+            if str(content).strip():
+                return dict(message)
+        return {}
+
     def _list_conversations(self, kind: str) -> list[dict]:
         lister = getattr(self.client, "list_conversations", None)
         if not callable(lister):
@@ -5194,6 +5976,17 @@ class Runtime:
             return []
         rows = [dict(row) for row in result if isinstance(row, dict)]
         for row in rows:
+            visible = self._last_visible_message(row)
+            row["last_visible_message"] = visible
+            last = row.get("last_message")
+            recalled = isinstance(last, dict) and str(
+                (last or {}).get("status") or ""
+            ) == "recalled"
+            if recalled or not isinstance(last, dict):
+                row["last_message"] = visible
+            if recalled:
+                # Home uses this to say 暂无可见消息 instead of 暂无消息.
+                row["last_message_recalled"] = True
             self._track_conversation(
                 row.get("id") or row.get("conversation_id"), kind
             )
@@ -5389,22 +6182,101 @@ class Runtime:
 
         return sorted(messages, key=key)
 
-    def _merge_messages(self, older: list[dict], newer: list[dict]) -> list[dict]:
+    @staticmethod
+    def _looks_like_uuid(value: Any) -> bool:
+        text = str(value or "").strip()
+        if len(text) == 36 and text.count("-") == 4:
+            return all(part for part in text.split("-"))
+        return len(text) >= 24 and text.isalnum()
+
+    def _annotate_message_identity(self, messages: list[dict]) -> list[dict]:
+        """Give every message a stable sender name and an is_self flag."""
+        me = self._current_user_id()
         out: list[dict] = []
-        seen: set[str] = set()
+        for message in messages:
+            item = dict(message)
+            sender_id = item.get("sender_id")
+            sender = item.get("sender") if isinstance(item.get("sender"), dict) else {}
+            if sender_id is None and sender:
+                sender_id = sender.get("id") or sender.get("user_id")
+            if me is not None and sender_id is not None:
+                item["is_self"] = str(sender_id) == str(me)
+            name = str(item.get("sender_name") or "").strip()
+            if not name and sender:
+                name = str(
+                    sender.get("nickname")
+                    or sender.get("name")
+                    or sender.get("username")
+                    or ""
+                ).strip()
+            if not name:
+                name = str(
+                    item.get("sender_nickname")
+                    or item.get("nickname")
+                    or item.get("username")
+                    or ""
+                ).strip()
+            if item.get("is_self"):
+                name = "我"
+            elif not name or self._looks_like_uuid(name):
+                name = "用户"
+            item["sender_name"] = name
+            if item.get("sender_id") is None and sender_id is not None:
+                item["sender_id"] = sender_id
+            out.append(item)
+        return out
+
+    @staticmethod
+    def _message_minute(message: dict) -> str:
+        created = str(message.get("created_at") or message.get("time") or "")
+        return created[:16]
+
+    def _merge_messages(self, older: list[dict], newer: list[dict]) -> list[dict]:
+        """Merge two message windows without duplicating live/echo rows.
+
+        Server rows and local send responses can describe the same message with
+        different ids (or one side missing an id).  Match by id, then seq, then
+        the same sender/content/minute tuple; newer fields win.
+        """
+        out: list[dict] = []
+        by_id: dict[str, dict] = {}
+        by_seq: dict[str, dict] = {}
+        by_content: dict[tuple[str, str, str], dict] = {}
+
+        def index(message: dict) -> None:
+            mid = message.get("id")
+            if mid is not None:
+                by_id[str(mid)] = message
+            seq = message.get("seq")
+            if seq is not None:
+                by_seq[str(seq)] = message
+            sender = str(message.get("sender_id") or "")
+            content = str(message.get("content") or message.get("text") or "")
+            minute = self._message_minute(message)
+            if sender and content and minute:
+                by_content[(sender, content, minute)] = message
+
         for message in list(older) + list(newer):
-            marker = message.get("id")
-            if marker is not None:
-                marker_str = str(marker)
-                if marker_str in seen:
-                    continue
-                seen.add(marker_str)
-            else:
-                seq_key = f"seq:{message.get('seq')}"
-                if seq_key in seen:
-                    continue
-                seen.add(seq_key)
+            existing = None
+            mid = message.get("id")
+            if mid is not None:
+                existing = by_id.get(str(mid))
+            if existing is None and message.get("seq") is not None:
+                existing = by_seq.get(str(message.get("seq")))
+            if existing is None:
+                sender = str(message.get("sender_id") or "")
+                content = str(message.get("content") or message.get("text") or "")
+                minute = self._message_minute(message)
+                if sender and content and minute:
+                    existing = by_content.get((sender, content, minute))
+            if existing is not None:
+                for key, value in message.items():
+                    if value is not None and value != "":
+                        existing[key] = value
+                index(existing)
+                continue
             out.append(message)
+            index(message)
         return out
 
     def _min_seq(self, messages: list[dict]) -> int | None:
@@ -5571,8 +6443,11 @@ class Runtime:
                 page.text = compose_page_text(page, width=self.width)
             except Exception:
                 pass
-        self._state.current = page
-        self._persist_stack()
+        # A status-only page is a read, not a navigation: keep the user's
+        # current page and stack intact.
+        if not (page.data.get("status_only") and page.data.get("keep_current")):
+            self._state.current = page
+            self._persist_stack()
         self._change_counter += 1
         self._cond.notify_all()
         return page

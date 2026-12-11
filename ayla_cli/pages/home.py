@@ -18,8 +18,9 @@ from .common import (
     as_text,
     conversation_title,
     display_width,
-    format_clock,
+    format_clock_with_date,
     make_page,
+    object_ref,
     pad_display,
     page_location,
     page_status,
@@ -32,13 +33,35 @@ NAV = "Ayla   主页   语音   直播   帖子   桌游       搜索   我"
 HOME_NAV = "Ayla   [主页]   语音   直播   帖子   桌游       搜索   我"
 
 
+_RECALLED_STATUSES = {"recalled", "revoked", "deleted"}
+
+
+def _message_is_visible(message: dict[str, Any]) -> bool:
+    if not message:
+        return False
+    if message.get("recalled") is True or message.get("is_recalled") is True:
+        return False
+    return as_text(message.get("status")).strip().lower() not in _RECALLED_STATUSES
+
+
 def _last_preview(group: dict[str, Any]) -> tuple[str, str, str]:
-    last = group.get("last_message") or {}
+    # ``last_visible_message`` (when the runtime provides it) is the previous
+    # message after a recall; a recalled summary must never be shown as content.
+    last = group.get("last_visible_message") or group.get("last_message") or {}
     if not last:
-        return "暂无消息", "--:--", ""
+        # The runtime keeps its own "the last message was recalled" signal, so
+        # a recalled row with no earlier visible message is not confused with a
+        # group that never had any message at all.
+        if group.get("last_message_recalled"):
+            return "暂无可见消息", "", ""
+        return "暂无消息", "", ""
+    if not _message_is_visible(last):
+        return "暂无可见消息", "", ""
     preview = as_text(last.get("preview")) or preview_for_message(last)
-    time_text = format_clock(last.get("created_at"))
+    time_text = format_clock_with_date(last.get("created_at"))
     sender = as_text(last.get("sender_name"))
+    if not sender and isinstance(last.get("sender"), dict):
+        sender = as_text((last.get("sender") or {}).get("nickname"))
     return preview or "暂无消息", time_text, sender
 
 
@@ -57,8 +80,7 @@ def _group_row(index: int, group: dict[str, Any], width: int) -> str:
 
     preview, time_text, sender = _last_preview(group)
     conv_id = as_text(group.get("id") or group.get("conversation_id")).strip()
-    key = conv_id or str(index)
-    prefix = f"{key:>2}. {pin}{dot} "
+    prefix = f"{object_ref('群', conv_id, index)} {pin}{dot} "
     fixed = f"  {meta}  {time_text}  "
     title_budget = max(6, min(18, width - display_width(prefix) - display_width(fixed) - 16))
     title_text = truncate_display(title, title_budget)
@@ -212,9 +234,19 @@ def build_groups(
         ]
 
     footer = f"已显示 {len(ordered_groups)} 个群 · gr open <id> chat · r 刷新"
+    ordered = [
+        {
+            "index": index,
+            "type": "group",
+            "id": as_text(group.get("id") or group.get("conversation_id")) or None,
+            "title": conversation_title(group, "未命名群"),
+        }
+        for index, group in enumerate(ordered_groups, start=1)
+    ]
     data = {
         "view": "groups",
         "groups": ordered_groups,
+        "ordered": ordered,
         "total": len(ordered_groups),
         "nav": NAV,
         "header": [context],

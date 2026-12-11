@@ -10,6 +10,16 @@ Signing:
       thumb     -> {"variant": "thumb"}
       original  -> no body (backend defaults to original)
 
+Downloading:
+    GET /api/v1/media/<media_id>/thumbnail -> thumbnail bytes (auth required)
+    GET /api/v1/media/<media_id>/content   -> original bytes  (auth required)
+
+Presigned URLs returned by the sign endpoint can point at object storage that
+is only reachable from the backend network (seen in production: an internal
+``127.0.0.1:9000`` host that answers 502 from a CLI host). ``download_media``
+therefore streams through the authenticated backend routes first and only
+falls back to the presigned URL.
+
 This module never decodes or base64-encodes images; Agent MCP owns that.
 Signed URLs are returned to the caller and never logged.
 """
@@ -119,6 +129,114 @@ class MediaAPI:
         if not isinstance(data, dict) or not data.get("url"):
             raise MediaError("图片签名失败")
         return str(data["url"])
+
+    def download_media(self, media_id: str, variant: str = "thumb") -> bytes:
+        """Return the raw bytes of a media attachment.
+
+        Tries the authenticated backend streaming routes first
+        (``/media/<id>/thumbnail`` for thumbnails, ``/media/<id>/content`` for
+        originals) because the presigned URL from ``sign_media`` may point at
+        object storage only the backend can reach. The presigned URL remains
+        the last fallback for deployments without those routes.
+
+        Raises ``MediaError`` with a human readable reason (and a retry hint)
+        when every path fails; never includes a URL in the message.
+        """
+        normalized = (variant or "thumb").strip().lower()
+        thumb_like = normalized in ("", "thumb", "thumbnail", "preview", "small")
+        preferred = "thumb" if thumb_like else "original"
+
+        token = self._media_access_token()
+        failures: list[str] = []
+        auth_failed = False
+
+        routes: list[tuple[str, str]] = []
+        if thumb_like:
+            routes.append(("缩略图", f"/media/{media_id}/thumbnail"))
+        routes.append(("原图", f"/media/{media_id}/content"))
+
+        for label, path in routes:
+            data, reason, unauthorized = self._get_backend_media(path, token)
+            if data:
+                return data
+            if reason:
+                failures.append(f"{label}接口{reason}")
+            if unauthorized:
+                auth_failed = True
+                break
+
+        signed_url: str | None = None
+        if not auth_failed:
+            try:
+                signed_url = self.sign_media(media_id, variant=preferred)
+            except MediaError as exc:
+                failures.append(str(exc) or "签名失败")
+            except Exception:
+                failures.append("签名失败")
+            if signed_url:
+                data, reason = self._get_signed_media(signed_url)
+                if data:
+                    return data
+                if reason:
+                    failures.append(reason)
+
+        detail = "；".join(dict.fromkeys(failures)) or "没有可用的下载方式"
+        if auth_failed:
+            hint = "可重试：先重新登录（ayla login），再 r 刷新"
+        else:
+            hint = "可重试：r 刷新；若持续失败请重新登录"
+        raise MediaError(f"媒体下载失败：{detail}；{hint}")
+
+    # -- download internals ------------------------------------------------
+    def _media_access_token(self) -> str | None:
+        """Best-effort fresh Bearer token for the media streaming routes."""
+        token = getattr(self, "access_token", None)
+        ensure = getattr(self, "ensure_access_token", None)
+        if callable(ensure):
+            try:
+                token = ensure() or token
+            except Exception:  # pragma: no cover - expired session handled below
+                pass
+        return token
+
+    def _get_backend_media(
+        self, path: str, token: str | None
+    ) -> tuple[bytes | None, str | None, bool]:
+        """GET an authenticated media route -> (bytes, reason, unauthorized)."""
+        headers = {"Authorization": f"Bearer {token}"} if token else {}
+        try:
+            resp = self._http.get(  # type: ignore[attr-defined]
+                self._url(path), headers=headers  # type: ignore[attr-defined]
+            )
+        except Exception:
+            return None, "不可访问（无法连接服务器）", False
+        status = int(getattr(resp, "status_code", 0))
+        content = getattr(resp, "content", b"") or b""
+        if status == 401:
+            return None, "返回 HTTP 401（登录已过期）", True
+        if status == 403:
+            return None, "返回 HTTP 403（无权限）", False
+        if status == 404:
+            return None, "返回 HTTP 404（不存在）", False
+        if status >= 400:
+            return None, f"返回 HTTP {status}", False
+        if not content:
+            return None, "返回空内容", False
+        return content, None, False
+
+    def _get_signed_media(self, url: str) -> tuple[bytes | None, str | None]:
+        """GET a presigned URL without Authorization -> (bytes, reason)."""
+        try:
+            resp = self._http.get(url)  # type: ignore[attr-defined]
+        except Exception:
+            return None, "签名链接不可访问（对象存储地址无法直连）"
+        status = int(getattr(resp, "status_code", 0))
+        content = getattr(resp, "content", b"") or b""
+        if status >= 400:
+            return None, f"签名链接不可用（HTTP {status}）"
+        if not content:
+            return None, "签名链接返回空内容"
+        return content, None
 
     def upload_image(
         self,

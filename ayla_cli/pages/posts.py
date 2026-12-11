@@ -19,6 +19,7 @@ from .common import (
     as_int,
     as_text,
     make_page,
+    object_ref,
     page_location,
     page_status,
     text_block,
@@ -194,8 +195,8 @@ def _stats_line(post: dict[str, Any]) -> str:
 def _post_row(index: int, post: dict[str, Any], width: int, media: MediaCollector) -> list[dict[str, Any]]:
     when = format_when(post.get("created_at"))
     tags = visibility_labels(post)
-    key = as_text(post.get("id")) or str(index)
-    head = f"{key:>2}. {author_name(post)}  {when}"
+    key = as_text(post.get("id"))
+    head = f"{object_ref('帖子', key, index)} {author_name(post)}  {when}"
     if tags:
         head += "  [" + "·".join(tags) + "]"
     lines = [text_block(head)]
@@ -373,6 +374,13 @@ def build_user_posts(
 # ---------------------------------------------------------------------------
 
 
+def _comment_can_delete(comment: dict[str, Any]) -> bool:
+    return any(
+        comment.get(key) is True
+        for key in ("is_author", "is_mine", "mine", "can_delete")
+    )
+
+
 def _comment_row(
     index: int,
     comment: dict[str, Any],
@@ -383,7 +391,7 @@ def _comment_row(
     author = display_name(comment.get("author"), "未知用户")
     when = format_when(comment.get("created_at"))
     comment_id = as_text(comment.get("id") or comment.get("comment_id")).strip()
-    id_label = f"#{comment_id}" if comment_id else f"#{index}"
+    id_label = f"#{comment_id}" if comment_id else f"第{index}条"
     head = f"{id_label} {author}  {when}"
     reply_to = comment.get("reply_to")
     if reply_to is not None:
@@ -392,7 +400,7 @@ def _comment_row(
             head += f"  回复 @{display_name(parent.get('author'), '用户')}"
         else:
             head += f"  回复评论 #{as_text(reply_to)}（未在当前列表）"
-    if comment.get("is_author"):
+    if _comment_can_delete(comment) and comment_id:
         head += "  [可删除]"
     lines = [text_block(head)]
 
@@ -461,20 +469,32 @@ def build_post_detail(
         by_id = {as_text(item.get("id")): item for item in comments if item.get("id") is not None}
         for index, comment in enumerate(comments, start=1):
             blocks.extend(_comment_row(index, comment, width, media, by_id))
-        blocks.append(text_block("回复：p reply <评论ID> <内容>（用行首 # 后的数字）", indent="  "))
-        blocks.append(text_block("删除：p del-comment <行号>（仅自己的评论）", indent="  "))
+        blocks.append(text_block("回复：p reply <评论ID> <内容>（行首 # 后的数字就是评论 ID）", indent="  "))
+        blocks.append(text_block("删除：p del-comment <评论ID>（仅自己的评论）", indent="  "))
     else:
         blocks.append(text_block("还没有评论", indent="  "))
 
-    actions: list[str] = ["p comment <内容>", "p reply <评论id> <内容>"]
+    actions: list[str] = ["p comment <内容>", "p reply <评论ID> <内容>"]
+    deletable_comments = any(
+        as_text(item.get("id") or item.get("comment_id")).strip() and _comment_can_delete(item)
+        for item in comments
+    )
+    if deletable_comments:
+        actions.append("p del-comment <评论ID>")
+        actions.append("p del-comment <评论ID> --yes")
     if is_author:
-        actions.extend(["p edit", "p delete"])
-    actions.extend(["p share --to <会话ID>", "b 返回", "? 帮助"])
+        actions.extend(["p edit", "p delete", "p delete --yes"])
+    actions.extend(["p share --to <用户id|群id>", "b 返回", "? 帮助"])
 
     post_id = as_text(post.get("id")) or "0"
     footer = f"评论 {count} 条"
     if comments_has_more:
         footer += " · 还有更多评论"
+    footer += " · 分享：p share --to <用户id|群id>（例 p share --to u2 / p share --to g1）"
+    if deletable_comments:
+        footer += " · 删除需二次确认：p del-comment <评论ID> --yes"
+    if is_author:
+        footer += " · 删帖需二次确认：p delete --yes"
     data = {
         "post": post,
         "post_id": post_id,
@@ -516,17 +536,25 @@ def build_post_editor(
     group: dict[str, Any] | None = None,
     error: str | None = None,
     rev: int = 0,
+    values: dict[str, Any] | None = None,
 ) -> Page:
-    """Create/edit form page with the real fields from PostEditor.tsx."""
+    """Create/edit form page with the real fields from PostEditor.tsx.
+
+    ``values`` previews an unfinished draft without switching the page into
+    edit mode (an empty create form stays a create form after a failed submit).
+    """
     width = max(20, int(width or config.DEFAULT_WIDTH))
     editing = isinstance(post, dict) and bool(post)
     post = dict(post or {})
+    draft = dict(values or {})
     status = page_status(badges or {})
     media = MediaCollector()
 
-    title_value = as_text(post.get("title"))
-    body_value = as_text(post.get("body"))
-    visibility = as_text(post.get("visibility")) or "public"
+    title_value = as_text(post.get("title") or draft.get("title"))
+    body_value = as_text(
+        post.get("body") or post.get("content") or draft.get("body") or draft.get("content")
+    )
+    visibility = as_text(post.get("visibility") or draft.get("visibility")) or "public"
     image_count = len(post.get("images") or [])
     group_name = as_text((group or {}).get("title")).strip() or as_text(post.get("group_name")).strip()
 
@@ -546,18 +574,29 @@ def build_post_editor(
         ),
         text_block("可选：--visibility public|friends|group · 可重复 --image（≤9）", indent="  "),
         text_block("说明：图片随帖子一起上传；图片段以媒体 metadata 展示。", indent="  "),
+        text_block("提示：标题/正文含空格时请用引号包住（如 --content \"多词正文\"），否则只会读取第一个词。", indent="  "),
     ]
     if not editing:
         blocks.append(text_block("清空/取消后不保存草稿。", indent="  "))
 
     if editing:
         post_id = as_text(post.get("id")) or "0"
-        actions = ["p edit", "b 取消", "? 帮助"]
+        actions = [
+            "p edit",
+            "p edit --title <标题> --content <正文>",
+            "b 取消",
+            "? 帮助",
+        ]
         route = f"/posts/{post_id}/edit"
         page_title = "编辑帖子"
         location = page_location("帖子", f"#{post_id}", "编辑")
     else:
-        actions = ["p create", "b 取消", "? 帮助"]
+        actions = [
+            "p create",
+            "p create --title <标题> --content <正文>",
+            "b 取消",
+            "? 帮助",
+        ]
         route = "/posts/new"
         page_title = "发布帖子"
         location = page_location("帖子", "发布")
@@ -565,6 +604,7 @@ def build_post_editor(
     data = {
         "mode": "edit" if editing else "create",
         "post": post or None,
+        "draft": draft,
         "group": group,
         "fields": {
             "title": title_value,

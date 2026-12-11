@@ -138,7 +138,7 @@ REQUESTS = [
 
 EXPECTED_GROUP_CHAT_100 = "=== screen 0 | 14:22:03 | /group/g1/chat ===\nAyla   主页   语音   直播   帖子   桌游       搜索   我\n星海旅团\n群切换 gr\n子群切换 gr subgroup <id>\n群页切换 gr tab <tab>\n────────────────────────────────────────────────────────────────────────────────────────────────────\n聊天 · 默认组 · 成员 3 · 未读 2 · @我 1 · ★置顶\n子群: sg1.[默认组] ●1 | sg2.闲聊 ●1·禁言\n────────────────────────────────────────────────────────────────────────────────────────────────────\n20:10  小鹿\n       今晚八点开黑\n20:11  阿蓝\n       @小鹿 看这个 [图片 m1]\n20:12  阿狸\n       收到\n       ↳ 回复 小鹿 20:10 · 今晚八点开黑\n20:13  阿蓝 戳了戳 小鹿\n20:14  · 小鹿 加入了群聊\n20:15  阿蓝\n       [分享·帖子] 周末的冰樱外拍\n20:16  阿蓝\n       [已撤回]\n────────────────────────────────────────────────────────────────────────────────────────────────────\n已显示最新 7 条（seq 10–16） · n 更早 · e 最新 · t 顶部\n操作: text 文本 · mixed 图文 · mention <用户id> <内容> · reply 引用 · recall 撤回 · poke 戳一戳\n  n 更早 · b 返回 · ? 帮助\n── 状态 ────────────────────────────────────────────────────────────────────────────────────────────\n●私信 3   ●群 2(@1)   ●帖子 2   ●申请 3   14:22:03 在线\nAyla / 主页 / 群「星海旅团」 / 聊天 / 默认组"
 
-EXPECTED_VOICE_80 = "=== screen 0 | 14:22:03 | /group/g1/voice ===\nAyla   主页   语音   直播   帖子   桌游       搜索   我\n星海旅团\n群切换 gr\n子群切换 gr subgroup <id>\n群页切换 gr tab <tab>\n────────────────────────────────────────────────────────────────────────────────\n语音 · 群内语音房（2）\n────────────────────────────────────────────────────────────────────────────────\n选择一个房间加入，或创建新的群内语音房。\n\nvc1. 夜航连麦   2 人 · 房主 小鹿 · 群内\nvc2. 自习室 · 我在   0 人 · 房主 阿蓝 · 群内\n────────────────────────────────────────────────────────────────────────────────\n已显示 2 个语音房 · v open <id> 进入 · v create 创建\n操作: v open <id> · v create · v members · v leave · b 返回\n── 状态 ────────────────────────────────────────────────────────────────────────\n●私信 3   ●群 2(@1)   ●帖子 2   ●申请 3   14:22:03 在线\nAyla / 主页 / 群「星海旅团」 / 语音"
+EXPECTED_VOICE_80 = "=== screen 0 | 14:22:03 | /group/g1/voice ===\nAyla   主页   语音   直播   帖子   桌游       搜索   我\n星海旅团\n群切换 gr\n子群切换 gr subgroup <id>\n群页切换 gr tab <tab>\n────────────────────────────────────────────────────────────────────────────────\n语音 · 群内语音房（2）\n────────────────────────────────────────────────────────────────────────────────\n选择一个房间加入，或创建新的群内语音房。\n\n[语音房 vc1] 夜航连麦   2 人 · 房主 小鹿 · 群内\n[语音房 vc2] 自习室 · 我在   0 人 · 房主 阿蓝 · 群内\n────────────────────────────────────────────────────────────────────────────────\n已显示 2 个语音房 · v open <id> 进入 · v create 创建\n操作: v open <id> · v create · v members · v leave · b 返回\n── 状态 ────────────────────────────────────────────────────────────────────────\n●私信 3   ●群 2(@1)   ●帖子 2   ●申请 3   14:22:03 在线\nAyla / 主页 / 群「星海旅团」 / 语音"
 
 def test_group_chat_golden_100() -> None:
     page = build_group_scene(CONV, "chat", {"messages": MESSAGES, "subgroups": SUBGROUPS}, BADGES, width=100)
@@ -344,12 +344,13 @@ def test_group_info_owner_id_and_subgroup_labels_and_group_row_id() -> None:
     assert "群主：赩汐" in info.text
     assert owner_id in info.text  # member row key is the user primary key
     assert "群 ID：g1" in info.text
-    assert "sg1. 默认组" in info.text
+    assert "[子群 sg1] 默认组" in info.text
     assert "默认组   默认组" not in info.text
-    assert "sg2. 闲聊" in info.text
+    assert "[子群 sg2] 闲聊" in info.text
 
     listing = build_groups([conv], BADGES)
-    assert "g1. " in listing.text
+    assert "[群 g1]" in listing.text
+    assert "g1. " not in listing.text
 
 
 def test_messages_three_tabs_and_request_sections() -> None:

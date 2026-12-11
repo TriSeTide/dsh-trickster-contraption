@@ -1,0 +1,10 @@
+{
+  // Client compiler shape: browser library API plus React JSX on top of the
+  // standalone base. The package provides its own CSS Modules declaration.
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "jsx": "react-jsx",
+    "lib": ["ES2024", "DOM", "DOM.Iterable", "ESNext.Disposable"],
+    "types": ["node"]
+  }
+}

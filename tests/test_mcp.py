@@ -310,6 +310,25 @@ def test_image_failure_returns_no_block_and_keeps_text():
     assert "加载失败" in result["content"][0]["text"]
 
 
+def test_image_failure_placeholder_names_reason_and_retry():
+    runtime = FakeRuntime()
+    service = build_service(runtime, fail_images=True)
+
+    result = service.call(TOOL_EXEC, {"command": "/r"})
+
+    text = result["content"][0]["text"]
+    assert "[图片 m1 · 加载失败：" in text
+    assert "可重试" in text
+    # structuredContent carries the same reason for programmatic callers
+    entry = result["structuredContent"]["media"][0]
+    assert entry["ref"] == "m1"
+    assert "error" in entry
+    # The ref label is not duplicated inside the structured reason.
+    assert "加载失败" not in entry["error"]
+    assert "MEDIA_ERROR: sign failed" in entry["error"]
+    assert "可重试" in entry["error"]
+
+
 def test_media_limit_caps_attachments():
     runtime = FakeRuntime(page=make_page(media_count=6))
     service = build_service(runtime, max_images=4)

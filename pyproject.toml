@@ -22,3 +22,7 @@ include = ["ayla_cli*"]
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 testpaths = ["tests"]
+[project.optional-dependencies]
+# Binary build toolchain. jaraco.text is required by setuptools' pkg_resources
+# runtime hook once the app is frozen; without it the exe dies at boot.
+build = ["pyinstaller>=6.10", "jaraco.text>=3.7"]
