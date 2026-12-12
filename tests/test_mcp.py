@@ -629,3 +629,22 @@ def test_already_delivered_image_is_labelled_in_text() -> None:
     rendered = with_image_placeholders(page.text, page, set(), {"m1": "already delivered"})
     assert rendered == "看 [图片 m1 · 已发送过]"
 
+def test_default_service_attaches_image_on_every_read():
+    class DownloadingSigner:
+        def sign_media(self, media_id, variant="thumb"):
+            return f"https://media.example/{media_id}/{variant}"
+
+        def download_media(self, media_id, variant="thumb"):
+            return make_png()
+
+    service = ToolService(
+        FakeRuntime(),
+        render_page=lambda page: page.text,
+        image_signer=DownloadingSigner(),
+    )
+
+    first = service.call(TOOL_EXEC, {"command": "/r"})
+    second = service.call(TOOL_READ, {})
+
+    assert any(block["type"] == "image" for block in first["content"])
+    assert any(block["type"] == "image" for block in second["content"])

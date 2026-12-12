@@ -262,7 +262,9 @@ class ToolService:
                 signer = getattr(runtime, "client", None) or getattr(runtime, "_client", None)
             if signer is None:
                 log.warning("runtime exposes no media signer; image attachments disabled")
-            images = ImageAttacher(signer)
+            # Every tool result is a fresh page for the model: an image that was
+            # attached to an earlier result must still be visible on this one.
+            images = ImageAttacher(signer, dedupe=False)
         self.images = images
 
     # -- public MCP surface -------------------------------------------

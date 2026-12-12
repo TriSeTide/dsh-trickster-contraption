@@ -440,6 +440,8 @@ def _message_blocks(
                 body_lines=body_lines,
                 quote=quote,
                 mine=mine,
+                seq=as_int(message.get("seq")) if message.get("seq") is not None else None,
+                message_id=as_text(message.get("id")) or None,
             )
         )
     return blocks

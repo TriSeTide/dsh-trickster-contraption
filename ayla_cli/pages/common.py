@@ -532,6 +532,8 @@ def message_block(
     body_lines: list[str],
     quote: str | None = None,
     mine: bool = False,
+    seq: int | None = None,
+    message_id: str | None = None,
 ) -> dict[str, Any]:
     return {
         "kind": "message",
@@ -543,6 +545,10 @@ def message_block(
         "quote": as_text(quote) if quote else None,
         # "我" direction marker for messages the current user sent.
         "mine": bool(mine),
+        # The message's own identity, not its position in the visible window:
+        # blocks and messages can diverge after dedupe/filtering.
+        "seq": seq,
+        "message_id": as_text(message_id) if message_id is not None else None,
     }
 
 

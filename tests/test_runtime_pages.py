@@ -9,6 +9,7 @@ import pytest
 
 from ayla_cli.errors import ApiError
 from ayla_cli.models import Page
+from ayla_cli.pages.chat import build_private_chat
 from ayla_cli.runtime.commands import COMMAND_ALIASES, parse
 from ayla_cli.runtime.runtime import Runtime
 from ayla_cli.runtime.store import SqliteStore
@@ -1867,5 +1868,36 @@ def test_change_listener_zero_arg_and_exception_is_swallowed(tmp_path):
         runtime.remove_change_listener(zero_arg)
         runtime.execute("gr")
         assert calls["zero"] == 1
+    finally:
+        runtime.close()
+
+
+def test_self_message_seq_does_not_repeat_nickname(tmp_path):
+    runtime, client, factory = make_runtime(tmp_path)
+    conv = {"id": "c1", "type": "private", "peer": {"id": "u2", "nickname": "小鹿"}}
+    messages = [
+        {
+            "id": "1",
+            "sender_id": "u1",
+            "type": "text",
+            "content": "我发的",
+            "seq": 5,
+            "created_at": "2026-12-11T10:00:00+08:00",
+        },
+        {
+            "id": "2",
+            "sender_id": "u2",
+            "type": "text",
+            "content": "对方发的",
+            "seq": 6,
+            "created_at": "2026-12-11T10:01:00+08:00",
+        },
+    ]
+    page = build_private_chat(conv, messages, {})
+    runtime._annotate_message_seqs(page, messages)
+    try:
+        assert "我 · #5" in page.text
+        assert "我 · #5 我" not in page.text
+        assert "#6 小鹿" in page.text
     finally:
         runtime.close()

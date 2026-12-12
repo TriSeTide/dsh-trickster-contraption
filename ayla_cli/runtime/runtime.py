@@ -5401,14 +5401,20 @@ class Runtime:
         if not isinstance(blocks, list):
             return page
         msg_blocks = [block for block in blocks if isinstance(block, dict) and block.get("kind") == "message"]
-        ordered = [m for m in self._sort_messages(messages) if m.get("seq") is not None]
-        for block, message in zip(msg_blocks[-len(ordered):], ordered):
-            seq = message.get("seq")
+        # Each block carries its own seq/id from the message it was built from.
+        # Do not pair blocks with the raw message list by position: the page
+        # filters and deduplicates messages, so positions legitimately differ.
+        for block in msg_blocks:
+            seq = block.get("seq")
             if seq is None:
                 continue
-            block["seq"] = seq
             sender = str(block.get("sender") or "")
-            if not sender.startswith("#"):
+            if block.get("mine"):
+                # The renderer adds the "我 · " direction prefix itself. Keep
+                # only the seq here so the header stays "我 · #283", not
+                # "我 · #283 我".
+                block["sender"] = f"#{seq}"
+            elif not sender.startswith("#"):
                 block["sender"] = f"#{seq} {sender}".strip()
         try:
             from ..render.text import compose_page_text
@@ -5530,6 +5536,8 @@ class Runtime:
         if not parsed.args:
             raise make_error("INVALID_COMMAND", "用法：recall <seq>")
         message = self._find_message(page, parsed.args[0])
+        if str(message.get("status") or "") == "recalled":
+            raise make_error("INVALID_COMMAND", "该消息已撤回，不能再次撤回")
         conv_id = str((page.data or {}).get("conv_id"))
         self.client.recall_message(conv_id, self._message_id(message))
         return self._reload_page(page)
