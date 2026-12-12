@@ -3735,16 +3735,13 @@ class Runtime:
         extra_actions = [
             "p comment <内容>",
             "p comment --image <路径> <内容>",
-            "p reply <评论id> <内容>",
         ]
         if is_author:
             extra_actions.extend(["p edit", "p delete --yes"])
         page.actions = self._with_actions(
             page, extra_actions + ["b 返回", "r 刷新", "? 帮助"]
         )
-        page = self._add_page_footer_hint(
-            page, "收藏: p fav · 分享: p share --to <用户id|群id> · 图片评论: p comment --image <路径> <内容>"
-        )
+        page = self._add_page_footer_hint(page, "收藏: p fav")
         self._mark_page_media(page)
         return self._navigate(page)
 
