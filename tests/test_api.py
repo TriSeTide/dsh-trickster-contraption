@@ -560,7 +560,11 @@ def test_ws_url_building():
     )
     assert (
         ws_url("https://example.test/api/v1", "/ws/presence/", "a b")
-        == "wss://example.test/ws/presence/?token=a%20b"
+        == "wss://example.test/api/v1/ws/presence/?token=a%20b"
+    )
+    assert (
+        ws_url("https://example.test/ayla/", "/ws/chat/", "tok")
+        == "wss://example.test/ayla/ws/chat/?token=tok"
     )
 
 

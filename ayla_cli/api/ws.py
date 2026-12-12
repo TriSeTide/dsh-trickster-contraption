@@ -29,12 +29,17 @@ StateCallback = Callable[[str], None]
 
 
 def ws_url(base_url: str, path: str, token: str | None) -> str:
-    """Build ws(s)://host/path?token=... from an HTTP base URL."""
+    """Build ws(s)://host/<base-path><path>?token=... from an HTTP base URL.
+
+    A base URL may be mounted under a path (for example
+    ``https://example.test/ayla``); WebSocket routes live below that prefix.
+    """
     parts = urlsplit(str(base_url))
     scheme = "wss" if parts.scheme == "https" else "ws"
     if not path.startswith("/"):
         path = "/" + path
-    url = f"{scheme}://{parts.netloc}{path}"
+    prefix = parts.path.rstrip("/")
+    url = f"{scheme}://{parts.netloc}{prefix}{path}"
     if token:
         sep = "&" if "?" in url else "?"
         url += f"{sep}token={quote(str(token))}"
