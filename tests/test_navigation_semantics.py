@@ -51,6 +51,20 @@ def test_m_open_user_id_always_opens_private_chat(tmp_path):
         runtime.close()
 
 
+def test_numeric_open_on_posts_page_keeps_post_meaning(tmp_path):
+    client = FakeClient()
+    client.posts.append({"id": "10", "title": "数字帖子", "content": "正文", "author": {"id": "u2"}})
+    client.privates.append({"id": "10", "type": "private", "title": "同名会话"})
+    runtime, client, factory = make_runtime(tmp_path, client)
+    try:
+        assert runtime.execute("p mine").page.route == "/posts/mine"
+        result = runtime.execute("open 10")
+        assert result.ok, result.error
+        assert result.page.route == "/posts/10"
+    finally:
+        runtime.close()
+
+
 def test_bare_open_user_id_on_voice_studio(tmp_path):
     runtime, client, factory = make_runtime(tmp_path)
     try:

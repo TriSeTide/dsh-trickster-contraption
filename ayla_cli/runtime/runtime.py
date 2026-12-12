@@ -1071,6 +1071,19 @@ class Runtime:
             return self._open_search_result(target, parsed)
         if view == "favorites":
             return self._open_favorite(target, parsed)
+        # A typed list page defines what `open <id>` means even when the row is
+        # not on this page: `p` then `open 10` is a post, not a conversation
+        # that happens to share the numeric id.  Public user ids are not
+        # numeric (`u2`, `V7XW8J8V`), so they still fall through to a profile.
+        numeric = target.isdigit()
+        if numeric and view in ("voice", "voice_room", "voice_studio", "group_voice"):
+            return self._open_voice_room(target, parsed)
+        if numeric and view in ("live", "live_room", "live_studio", "group_live"):
+            return self._open_live_room(target, parsed)
+        if numeric and view in ("games", "game_room", "group_games"):
+            return self._open_game_room(target, parsed)
+        if numeric and view in ("posts", "posts_mine", "user_posts", "group_posts", "post"):
+            return self._open_post(target, parsed)
         known = self._open_known_object(target, parsed)
         if known is not None:
             return known
@@ -1078,14 +1091,6 @@ class Runtime:
         # reinterpret it as a room/row number because of the current page.
         if not target.isdigit():
             return self._open_user_profile(target, parsed)
-        if view in ("voice", "voice_room", "voice_studio", "group_voice"):
-            return self._open_voice_room(target, parsed)
-        if view in ("live", "live_room", "live_studio", "group_live"):
-            return self._open_live_room(target, parsed)
-        if view in ("games", "game_room", "group_games"):
-            return self._open_game_room(target, parsed)
-        if view in ("posts", "posts_mine", "user_posts", "group_posts", "post"):
-            return self._open_post(target, parsed)
         conv = self._resolve_conversation(target)
         page = self._build_conversation_page(conv, push=False)
         text = parsed.options.get("text")
