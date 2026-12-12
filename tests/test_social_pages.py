@@ -338,20 +338,16 @@ def test_post_detail_comments_and_media_markers() -> None:
     assert text.index("[[image:m1]]") < text.index("[[image:m2]]")
     assert "回复 @阿蓝" in text
     assert "#1 阿蓝" in text and "#2 阿狸" in text
-    assert "回复：p reply <评论ID> <内容>" in text
-    assert "删除：p del-comment <评论ID>" in text
-    assert "行首 # 后的数字就是评论 ID" in text
+    assert "行首 # 后的数字就是评论 ID" not in text
     assert "[可删除]" in text
     assert "作者：你 · 可编辑/删除" in text
     commands = [action for action in page.actions]
     assert any(action == "p comment" or action.startswith("p comment ") for action in commands)
     assert any(action == "p reply" or action.startswith("p reply ") for action in commands)
-    assert "p edit" in commands and "p delete" in commands and "p delete --yes" in commands
+    assert "p edit" in commands and "p delete --yes" in commands
     assert "p share --to <用户id|群id>" in commands
-    assert "p del-comment <评论ID>" in commands
     assert "p del-comment <评论ID> --yes" in commands
-    assert "p del-comment" in page.text
-    assert "p share --to u2" in page.text and "p share --to g1" in page.text
+    assert page.text.count("p del-comment") == 1
     assert [media.ref for media in page.media] == ["m1", "m2"]
     assert [media.media_id for media in page.media] == ["media-p1", "media-c1"]
 
@@ -371,9 +367,8 @@ def test_comment_rows_show_real_comment_ids_not_row_numbers() -> None:
     assert "#14 阿蓝" in page.text
     assert "#15 阿狸" in page.text
     assert "#1 阿蓝" not in page.text
-    assert "p del-comment <评论ID>" in page.actions
-    assert "p del-comment <评论ID>" in page.text
-    assert "p del-comment <行号>" not in page.text
+    assert "p del-comment <评论ID> --yes" in page.actions
+    assert page.text.count("p del-comment") == 1
 
 
 def test_post_detail_non_author_has_no_edit_delete() -> None:
@@ -390,7 +385,7 @@ def test_post_detail_empty_comments() -> None:
     page = build_post_detail(POST_B, [], BADGES)
     assert "还没有评论" in page.text
     assert "p edit" in page.actions
-    assert "p delete" in page.actions
+    assert "p delete --yes" in page.actions
 
 
 def test_post_editor_create_and_edit_fields() -> None:

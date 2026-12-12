@@ -469,32 +469,28 @@ def build_post_detail(
         by_id = {as_text(item.get("id")): item for item in comments if item.get("id") is not None}
         for index, comment in enumerate(comments, start=1):
             blocks.extend(_comment_row(index, comment, width, media, by_id))
-        blocks.append(text_block("回复：p reply <评论ID> <内容>（行首 # 后的数字就是评论 ID）", indent="  "))
-        blocks.append(text_block("删除：p del-comment <评论ID>（仅自己的评论）", indent="  "))
     else:
         blocks.append(text_block("还没有评论", indent="  "))
 
-    actions: list[str] = ["p comment <内容>", "p reply <评论ID> <内容>"]
+    actions: list[str] = [
+        "p comment <内容>",
+        "p comment --image <路径> <内容>",
+        "p reply <评论ID> <内容>",
+    ]
     deletable_comments = any(
         as_text(item.get("id") or item.get("comment_id")).strip() and _comment_can_delete(item)
         for item in comments
     )
     if deletable_comments:
-        actions.append("p del-comment <评论ID>")
         actions.append("p del-comment <评论ID> --yes")
     if is_author:
-        actions.extend(["p edit", "p delete", "p delete --yes"])
+        actions.extend(["p edit", "p delete --yes"])
     actions.extend(["p share --to <用户id|群id>", "b 返回", "? 帮助"])
 
     post_id = as_text(post.get("id")) or "0"
     footer = f"评论 {count} 条"
     if comments_has_more:
         footer += " · 还有更多评论"
-    footer += " · 分享：p share --to <用户id|群id>（例 p share --to u2 / p share --to g1）"
-    if deletable_comments:
-        footer += " · 删除需二次确认：p del-comment <评论ID> --yes"
-    if is_author:
-        footer += " · 删帖需二次确认：p delete --yes"
     data = {
         "post": post,
         "post_id": post_id,

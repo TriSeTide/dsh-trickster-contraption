@@ -127,10 +127,11 @@ def test_message_remove_wording_separates_hide_and_friend_delete() -> None:
     )
     friends_text = friends_page.text.replace("\n", "")
     assert "好友页删除好友需确认" in friends_text
-    assert "消息列表仅移除（隐藏）会话" in friends_text
+    assert "消息列表仅移除（隐藏）会话" not in friends_text
 
     chat_page = build_messages([], BADGES, tab="chat")
-    assert "好友页删除好友需确认；消息列表仅移除（隐藏）会话" in chat_page.text.replace("\n", "")
+    assert "好友页删除好友需确认" in chat_page.text.replace("\n", "")
+    assert "消息列表仅移除（隐藏）会话" not in chat_page.text.replace("\n", "")
 
 
 def test_group_info_only_offers_actions_allowed_by_role() -> None:

@@ -271,9 +271,8 @@ def build_messages(
 
     if tab == "friends":
         blocks = _build_friend_blocks(friend_rows, width)
-        footer = f"已显示 {len(friend_rows)} 位好友 · 私信 / 认证 可切换 · m open <用户id> 打开私聊"
-        footer += " · 好友页删除好友需确认；消息列表仅移除（隐藏）会话：m remove <用户id> 预览，--yes 执行"
-        actions = ["m open <用户id>", "m remove <用户id>", "m remove <用户id> --yes", "m requests", "r 刷新", "b 返回", "? 帮助"]
+        footer = f"已显示 {len(friend_rows)} 位好友 · 私信 / 认证 可切换 · 好友页删除好友需确认"
+        actions = ["m open <用户id>", "m remove <用户id> --yes", "m requests", "r 刷新", "b 返回", "? 帮助"]
     elif tab == "requests":
         blocks, refs = _build_request_blocks(
             request_rows, invite_rows, join_rows, leave_rows, width
@@ -282,13 +281,11 @@ def build_messages(
         actions = ["m accept <请求id>", "m reject <请求id>", "m notice read <请求id>", "m friends", "r 刷新", "b 返回", "? 帮助"]
     else:
         blocks = _build_chat_blocks(ordered, width)
-        footer = f"已显示 {len(ordered)} 个会话 · 好友 / 认证 可切换 · n 下一页"
-        footer += " · 好友页删除好友需确认；消息列表仅移除（隐藏）会话：m remove <用户id> 预览，--yes 执行"
+        footer = f"已显示 {len(ordered)} 个会话 · 好友 / 认证 可切换 · 好友页删除好友需确认"
         actions = [
             "m open <用户id>",
             "m pin <用户id>",
             "m unpin <用户id>",
-            "m remove <用户id>",
             "m remove <用户id> --yes",
             "m friends",
             "m requests",
