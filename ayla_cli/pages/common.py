@@ -343,7 +343,8 @@ def user_index(conv: dict[str, Any] | None, messages: Iterable[dict[str, Any]] =
     for message in messages:
         sender = (message or {}).get("sender")
         if isinstance(sender, dict) and sender.get("id") is not None:
-            result[str(sender.get("id"))] = sender
+            key = str(sender.get("id"))
+            result[key] = {**result.get(key, {}), **sender}
     return result
 
 

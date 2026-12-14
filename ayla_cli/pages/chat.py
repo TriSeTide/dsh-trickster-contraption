@@ -251,6 +251,27 @@ def _looks_like_uuid(value: str) -> bool:
     return len(compact) >= 12 and all(char in "0123456789abcdefABCDEF" for char in compact)
 
 
+def _avatar_url(message: dict[str, Any], users: dict[str, dict[str, Any]]) -> str:
+    """Return the sender's avatar URL from the message or the member index."""
+    sender = message.get("sender")
+    if isinstance(sender, dict):
+        url = as_text(sender.get("avatar")).strip()
+        if url:
+            return url
+    sender_id = _sender_user_id(message)
+    user = users.get(sender_id or "")
+    return as_text(user.get("avatar")).strip() if isinstance(user, dict) else ""
+
+
+def _avatar_media_id(url: str) -> str:
+    """Return the media id embedded in an avatar URL, when present."""
+    marker = "/media/"
+    if marker in url:
+        tail = url.split(marker, 1)[1]
+        return tail.split("/", 1)[0]
+    return ""
+
+
 def _display_sender(message: dict[str, Any], users: dict[str, dict[str, Any]]) -> str:
     """Display name for a chat row, preferring runtime annotations over raw ids."""
     annotated = as_text(message.get("sender_name")).strip()
@@ -442,6 +463,8 @@ def _message_blocks(
             by_seq[as_int(message.get("seq"))] = message
 
     blocks: list[dict[str, Any]] = []
+    avatar_media_refs: dict[str, str] = {}
+    avatar_shown: set[str] = set()
     for message in messages:
         raw_time = message.get("created_at")
         time_text = (
@@ -456,6 +479,18 @@ def _message_blocks(
             # Direction mark only: raw ids are not names and repeating my
             # nickname on every row is noise.
             sender = "我"
+        avatar_url = _avatar_url(message, users)
+        sender_key = _sender_user_id(message) or avatar_url
+        if avatar_url and sender_key not in avatar_shown:
+            marker = avatar_media_refs.get(avatar_url, "")
+            if not marker:
+                marker = media.image(
+                    _avatar_media_id(avatar_url) or avatar_url,
+                    {"url": avatar_url, "status": "ready"},
+                )
+                avatar_media_refs[avatar_url] = marker
+            avatar_shown.add(sender_key)
+            sender = f"{sender} {marker}"
 
         if message_type == "system":
             blocks.append(text_block(f"{time_text}  · {as_text(message.get('content')) or '[系统消息]'}"))

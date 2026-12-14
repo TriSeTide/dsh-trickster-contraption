@@ -8,6 +8,7 @@ from ayla_cli.pages.chat import build_group_chat, build_private_chat
 from ayla_cli.pages.common import display_width, format_clock_with_date
 from ayla_cli.pages.home import build_home
 from ayla_cli.pages.messages import build_messages
+from ayla_cli.pages.profile import build_user_profile
 from ayla_cli.render.text import render_page
 
 BADGES = {
@@ -631,3 +632,41 @@ def test_cjk_width_and_protected_tokens() -> None:
     rendered = render_page(page, width=80)
     assert "https://example.com/path?a=1" in rendered
     assert "@很长的昵称" in rendered
+
+
+def test_chat_and_user_profile_show_avatar_images() -> None:
+    avatar = "/api/v1/media/avatar-1/content"
+    conv = {
+        **CONV_PRIVATE,
+        "peer": {**CONV_PRIVATE["peer"], "avatar": avatar},
+        "members": [
+            {"id": "m1", "role": "member", "user": {"id": "u2", "nickname": "小鹿", "avatar": avatar}},
+            {"id": "m2", "role": "member", "user": {"id": "u1", "nickname": "阿狸"}},
+        ],
+    }
+    message = {
+        "id": "901",
+        "conversation_id": "c1",
+        "sender_id": "u2",
+        "sender": {"id": "u2", "nickname": "小鹿"},
+        "type": "text",
+        "content": "你好",
+        "status": "read",
+        "seq": 1,
+        "created_at": "2026-12-03T20:14:00+08:00",
+    }
+    second = {**message, "id": "902", "content": "再见", "seq": 2, "created_at": "2026-12-03T20:15:00+08:00"}
+    chat = build_private_chat(conv, [message, second], BADGES, width=80)
+    assert chat.text.count("[[image:m1]]") == 1
+    assert chat.media[0].media_id == "avatar-1"
+
+    profile = build_user_profile(
+        {"id": "u2", "nickname": "小鹿", "avatar": avatar},
+        "friend",
+        [],
+        BADGES,
+        show_content=True,
+    )
+    assert "[[image:m1]]" in profile.text
+    assert profile.media[0].media_id == "avatar-1"
+

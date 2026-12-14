@@ -539,9 +539,23 @@ def build_user_profile(
         f"关系：{RELATION_LABELS.get(relation, relation)}",
     ]
 
+    avatar_url = as_text(user.get("avatar")).strip()
+    avatar_media = MediaCollector()
+    avatar_marker = ""
+    if avatar_url:
+        media_id = ""
+        marker = "/media/"
+        if marker in avatar_url:
+            tail = avatar_url.split(marker, 1)[1]
+            media_id = tail.split("/", 1)[0]
+        avatar_marker = avatar_media.image(
+            media_id or avatar_url, {"url": avatar_url, "status": "ready"}
+        )
+
     blocks: list[dict[str, Any]] = [
         text_block("个性签名: " + (clean_line(user.get("signature")) or "未填写")),
         text_block("加入于: " + format_date(user.get("date_joined"))),
+        text_block("头像: " + (f"[avatar] {avatar_url} {avatar_marker}".rstrip() if avatar_url else "未设置")),
         text_block(""),
     ]
 
@@ -601,6 +615,7 @@ def build_user_profile(
         actions=actions,
         data=data,
         blocks=blocks,
+        media=avatar_media.media,
         rev=rev,
         loading=loading,
         error=error,
