@@ -141,7 +141,20 @@ def _segment_body(
     return "".join(pieces) or "（空消息）"
 
 
-def _share_body(message: dict[str, Any]) -> list[str]:
+def _cover_media_id(payload: dict[str, Any]) -> str | None:
+    """Extract a media id from a share card cover URL."""
+    cover = as_text((payload or {}).get("cover")).strip()
+    if not cover:
+        return None
+    marker = "/media/"
+    index = cover.find(marker)
+    if index < 0:
+        return None
+    tail = cover[index + len(marker):].split("/", 1)[0].split("?", 1)[0]
+    return tail or None
+
+
+def _share_body(message: dict[str, Any], media: MediaCollector) -> list[str]:
     payload = message.get("share_payload") or {}
     share_type = as_text((payload or {}).get("share_type"))
     label = _SHARE_LABELS.get(share_type, share_type or "内容")
@@ -153,6 +166,12 @@ def _share_body(message: dict[str, Any]) -> list[str]:
     lines = [line]
     if subtitle:
         lines.append(subtitle)
+    # Share cards carry a cover (post image / live or voice room poster).  Feed
+    # it through the page media collector so MCP can attach the actual image,
+    # not just a title.
+    cover_id = _cover_media_id(payload)
+    if cover_id:
+        lines.append("封面：" + media.image(cover_id, {"media_id": cover_id, "status": "ready"}))
     # A share card must be actionable: without the target id the model can only
     # see a title and has no way to open the original object.
     open_command = _SHARE_OPEN_COMMANDS.get(share_type)
@@ -186,7 +205,7 @@ def _message_body(
     if message_type == "file":
         return [f"[文件] {content}".rstrip()]
     if message_type == "share":
-        return _share_body(message)
+        return _share_body(message, media)
     if message_type == "system":
         return [content or "[系统消息]"]
     if message_type == "poke":

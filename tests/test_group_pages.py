@@ -176,6 +176,27 @@ def test_group_scene_tabs_and_routes() -> None:
             assert display_width(line) <= 80, (scene, line)
 
 
+def test_share_card_collects_cover_media() -> None:
+    from ayla_cli.pages.chat import _share_body
+    from ayla_cli.pages.common import MediaCollector
+
+    media = MediaCollector()
+    lines = _share_body(
+        {
+            "type": "share",
+            "share_payload": {
+                "share_type": "post",
+                "target_id": "9",
+                "title": "周末的冰樱外拍",
+                "cover": "/api/v1/media/cover-9/thumbnail",
+            },
+        },
+        media,
+    )
+    assert "封面：[[image:m1]]" in lines
+    assert media.media[0].media_id == "cover-9"
+
+
 def test_group_chat_message_types_and_window() -> None:
     page = build_group_scene(CONV, "chat", {"messages": MESSAGES, "subgroups": SUBGROUPS}, BADGES)
     text = page.text
