@@ -268,7 +268,7 @@ CONVERSATIONS = [
             "seq": 12,
             "sender_name": "小鹿",
             "created_at": "2026-12-03T20:15:00+08:00",
-            "preview": "[分享·帖子] 周末的冰樱外拍",
+            "preview": "[分享·帖子 9] 周末的冰樱外拍",
         },
     },
     {
@@ -474,7 +474,8 @@ def test_group_subgroups_mentions_and_special_messages() -> None:
     assert "子群: sg1.[默认组] ●12 | sg2.闲聊 ●3·禁言 | sg3.约稿 ○0" in text
     assert "@小鹿" in text
     assert "[[image:m1]]" in text
-    assert "[分享·帖子] 周末的冰樱外拍" in text
+    assert "[分享·帖子 9] 周末的冰樱外拍" in text
+    assert "打开：p open 9" in text
     assert "小鹿 加入了群聊" in text
     assert "阿蓝 戳了戳 小鹿" in text
     assert len(page.media) == 1

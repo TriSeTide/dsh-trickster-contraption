@@ -88,6 +88,15 @@ _SHARE_LABELS = {
     "user": "用户",
 }
 
+_SHARE_OPEN_COMMANDS = {
+    "group": "gr open {target} chat",
+    "voice": "v open {target}",
+    "live": "l open {target}",
+    "post": "p open {target}",
+    "boardgame": "g open {target}",
+    "user": "user {target}",
+}
+
 
 def _duration_text(descriptor: Any) -> str:
     if not isinstance(descriptor, dict):
@@ -138,10 +147,17 @@ def _share_body(message: dict[str, Any]) -> list[str]:
     label = _SHARE_LABELS.get(share_type, share_type or "内容")
     title = as_text((payload or {}).get("title")).strip()
     subtitle = as_text((payload or {}).get("subtitle")).strip()
-    line = f"[分享·{label}] {title or as_text(message.get('content')) or '（无标题）'}"
+    target_id = as_text((payload or {}).get("target_id")).strip()
+    ref = f"[分享·{label} {target_id}]" if target_id else f"[分享·{label}]"
+    line = f"{ref} {title or as_text(message.get('content')) or '（无标题）'}"
     lines = [line]
     if subtitle:
         lines.append(subtitle)
+    # A share card must be actionable: without the target id the model can only
+    # see a title and has no way to open the original object.
+    open_command = _SHARE_OPEN_COMMANDS.get(share_type)
+    if target_id and open_command:
+        lines.append("打开：" + open_command.format(target=target_id))
     return lines
 
 

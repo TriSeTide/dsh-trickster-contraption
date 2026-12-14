@@ -405,8 +405,20 @@ def preview_for_message(
         return content or "[文件]"
     if message_type == "share":
         payload = message.get("share_payload") or {}
+        share_type = as_text((payload or {}).get("share_type"))
+        labels = {
+            "group": "群聊",
+            "voice": "语音房",
+            "live": "直播间",
+            "post": "帖子",
+            "boardgame": "桌游",
+            "user": "用户",
+        }
+        label = labels.get(share_type, share_type or "内容")
+        target_id = as_text((payload or {}).get("target_id")).strip()
         title = as_text((payload or {}).get("title")).strip()
-        return f"[分享]{title}" if title else (content or "[分享]")
+        ref = f"[分享·{label} {target_id}]" if target_id else f"[分享·{label}]"
+        return f"{ref} {title}" if title else (content or ref)
     if message_type == "poke":
         target_id = content.strip()
         target = (users or {}).get(str(target_id)) if target_id else None
