@@ -1,6 +1,6 @@
 {
   // Standalone compiler shape for @trisetide/trickster-contraption, derived from
-  // the vendored DSH 0.2.2-rc.5 base. Every @deepseek-ai/* dependency resolves
+  // the vendored DSH 0.3.0-rc.2 base. Every @deepseek-ai/* dependency resolves
   // from its installed npm package; never add "include"/"files" here.
   "compilerOptions": {
     "target": "es2024",

@@ -59,8 +59,8 @@
     "@trisetide/trickster-contraption-linux-arm64": "0.1.0"
   },
   "engines": {
-    "node": ">=24.9.0",
-    "dsh": ">=0.2.2-rc.5 <0.3.0"
+    "node": "^24.22.3 || >=26.13.1",
+    "dsh": "^0.3.0-rc.2"
   }
 }
 ```
@@ -81,7 +81,7 @@
   "os": ["win32"],
   "cpu": ["x64"],
   "files": ["bin/**"],
-  "engines": { "node": ">=24.9.0" },
+  "engines": { "node": "^24.22.3 || >=26.13.1" },
   "publishConfig": { "access": "public" }
 }
 ```
