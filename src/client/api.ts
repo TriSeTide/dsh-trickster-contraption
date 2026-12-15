@@ -287,6 +287,33 @@ export function createTricksterContraptionApi(rpc: Pick<ClientConnectionRpc, 'ca
   }
 }
 
+/** Initial settings-page data loaded through the Remote adapter. */
+export interface SettingsPageData {
+  readonly snapshot: Snapshot
+  readonly status: Status | undefined
+  readonly sessions: readonly SessionOption[]
+}
+
+/**
+ * Load the settings snapshot, CLI status, and selectable sessions.
+ *
+ * Sessions load in every mode so switching from managed to standalone exposes
+ * target options without another round trip; status and session failures stay
+ * non-fatal because the page cannot edit them.
+ * @param api - settings Remote adapter.
+ * @param signal - abort signal for every request.
+ * @returns the snapshot, best-effort status, and best-effort session list.
+ */
+export async function loadSettingsPage(
+  api: TricksterContraptionApi,
+  signal: AbortSignal,
+): Promise<SettingsPageData> {
+  const snapshot = await api.state(signal)
+  const status = await api.getStatus(signal).catch(() => undefined)
+  const sessions = await api.listSessions(signal).catch(() => [])
+  return { snapshot, status, sessions }
+}
+
 /**
  * Whether the mode switch is rendered.
  *
@@ -320,11 +347,16 @@ export function canSubmitDraft(baseUrl: string, busy: boolean): boolean {
 
 /**
  * Whether the standalone-subscription block is rendered.
+ *
+ * Subscriptions deliver through the standalone path, so the block belongs to
+ * standalone mode. While a manager is absent, trickster-contraption stays in
+ * its configured mode and shows the subscriptions alongside the unavailable
+ * error; managed mode backed by a mounted manager hides it instead.
  * @param snapshot - current settings snapshot, or undefined while loading.
- * @returns true only when Daybreak-Sentinel is absent.
+ * @returns true unless a mounted manager owns delivery in managed mode.
  */
 export function shouldShowSubscriptions(snapshot: Snapshot | undefined): boolean {
-  return snapshot !== undefined && !snapshot.managerAvailable
+  return snapshot !== undefined && !(snapshot.managerAvailable && snapshot.mode === 'managed')
 }
 
 /**

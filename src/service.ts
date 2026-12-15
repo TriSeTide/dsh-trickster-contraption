@@ -789,10 +789,53 @@ export class TricksterContraption extends TypertRemoteService {
     return buildConfigView(state, this.gate !== undefined, secretConfigured)
   }
 
+  /** Read optional session titles; failures degrade to untitled rows. */
+  private async titleLookup(sessionIds: readonly string[]): Promise<Map<string, string>> {
+    const titles = new Map<string, string>()
+    if (this.sessionQuery === undefined || sessionIds.length === 0) return titles
+    try {
+      const snapshots = await this.sessionQuery.readTitleSnapshots(
+        sessionIds.map(id => brandString<SessionId>(id)),
+        this.lifetime.signal,
+      )
+      for (const snapshot of snapshots) {
+        if (snapshot.status === 'fulfilled' && snapshot.value?.title !== undefined) {
+          titles.set(snapshot.sessionId, snapshot.value.title.title)
+        }
+      }
+    } catch {
+      // Titles are decorative; listing still succeeds without them.
+    }
+    return titles
+  }
+
   /** List selectable DSH sessions for the subscription editor. */
   @Remote('listSessions')
   async listSessions(): Promise<readonly SessionOption[]> {
     try {
+      const query = this.sessionQuery
+      if (query !== undefined) {
+        let records: Awaited<ReturnType<SessionQueryPort['listSessions']>>
+        try {
+          records = await query.listSessions(this.lifetime.signal)
+        } catch {
+          records = []
+        }
+        if (records.length > 0) {
+          const selectable = records.filter(record => record.header.origin !== 'subagent')
+          const titles = await this.titleLookup(selectable.map(record => record.header.id))
+          return selectable.map((record) => {
+            const title = titles.get(record.header.id)
+            return {
+              sessionId: record.header.id,
+              ...(title === undefined ? {} : { title }),
+              running: record.live,
+              blank: !record.persisted,
+              ...(record.header.cwd === undefined ? {} : { cwd: record.header.cwd }),
+            }
+          })
+        }
+      }
       const controller = this.controller
       if (controller?.list !== undefined) {
         let items: readonly SessionControllerItem[]
@@ -801,22 +844,7 @@ export class TricksterContraption extends TypertRemoteService {
         } catch {
           return []
         }
-        const titles = new Map<string, string>()
-        if (this.sessionQuery !== undefined && items.length > 0) {
-          try {
-            const snapshots = await this.sessionQuery.readTitleSnapshots(
-              items.map(item => brandString<SessionId>(item.sessionId)),
-              this.lifetime.signal,
-            )
-            for (const snapshot of snapshots) {
-              if (snapshot.status === 'fulfilled' && snapshot.value?.title !== undefined) {
-                titles.set(snapshot.sessionId, snapshot.value.title.title)
-              }
-            }
-          } catch {
-            // Titles are decorative; listing still succeeds without them.
-          }
-        }
+        const titles = await this.titleLookup(items.map(item => item.sessionId))
         return items.map((item) => {
           const title = titles.get(item.sessionId)
           return {
@@ -827,23 +855,6 @@ export class TricksterContraption extends TypertRemoteService {
             ...(item.cwd === undefined ? {} : { cwd: item.cwd }),
           }
         })
-      }
-      const query = this.sessionQuery
-      if (query !== undefined) {
-        let records: Awaited<ReturnType<SessionQueryPort['listSessions']>>
-        try {
-          records = await query.listSessions(this.lifetime.signal)
-        } catch {
-          return []
-        }
-        return records
-          .filter(record => record.header.origin !== 'subagent')
-          .map(record => ({
-            sessionId: record.header.id,
-            running: record.live,
-            blank: !record.persisted,
-            ...(record.header.cwd === undefined ? {} : { cwd: record.header.cwd }),
-          }))
       }
       return []
     } catch {

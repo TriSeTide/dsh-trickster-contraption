@@ -38,6 +38,7 @@
 | B16 | 状态文件持久化 | 重启后 `lastAckedEventId` 恢复 |
 | B17 | 设置 RPC：密码不回传 | `getConfig` 返回无 password 字段 |
 | B18 | 设置 RPC：密码写 credentials | `setSecret` 后 credentials 记录存在，state 文件无密码 |
+| B19 | 可选会话列表与 hoarding-calico 对齐 | sessionQuery 优先、过滤 `origin=subagent`、只查顶层会话标题；query 缺失/失败回退 sessionController |
 
 ## C. Client 设置页
 
@@ -49,6 +50,8 @@
 | C4 | 模式开关仅在有 manager 时出现 | mock `managerAvailable=false` → 无开关 |
 | C5 | 中文文案齐全 | 无裸英文 key |
 | C6 | 卸载释放 slot/locale | dispose 后无残留注册 |
+| C7 | standalone 可配置订阅会话 | mock `managerAvailable=true`、`mode=standalone` → 出现「独立模式订阅」，目标会话下拉有可选会话（`listSessions` 被调用） |
+| C8 | managed 不显示独立订阅 | mock `managerAvailable=true`、`mode=managed` → 不显示独立模式订阅；切到 standalone 后无需重新加载即可出现 |
 
 ## D. 打包
 

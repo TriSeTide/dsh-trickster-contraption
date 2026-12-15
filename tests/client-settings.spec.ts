@@ -6,6 +6,7 @@ import {
   canSubmitDraft,
   canSubmitSubscription,
   createTricksterContraptionApi,
+  loadSettingsPage,
   nextMode,
   normalizeSessions,
   shouldShowModeSwitch,
@@ -70,10 +71,12 @@ describe('settings page view rules', () => {
     expect(canSubmitDraft('https://example.test/api/v1', true)).toBe(false)
   })
 
-  it('shows standalone subscriptions only without a manager', () => {
+  it('shows standalone subscriptions unless a mounted manager owns managed delivery', () => {
     expect(shouldShowSubscriptions(undefined)).toBe(false)
-    expect(shouldShowSubscriptions(snapshot({ managerAvailable: true }))).toBe(false)
-    expect(shouldShowSubscriptions(snapshot({ managerAvailable: false }))).toBe(true)
+    expect(shouldShowSubscriptions(snapshot({ mode: 'standalone', managerAvailable: true }))).toBe(true)
+    expect(shouldShowSubscriptions(snapshot({ mode: 'standalone', managerAvailable: false }))).toBe(true)
+    expect(shouldShowSubscriptions(snapshot({ mode: 'managed', managerAvailable: true }))).toBe(false)
+    expect(shouldShowSubscriptions(snapshot({ mode: 'managed', managerAvailable: false }))).toBe(true)
   })
 
   it('toggles kinds while keeping message-before-notice order', () => {
@@ -219,5 +222,78 @@ describe('Host view normalization', () => {
       baseUrl: 'https://example.test/api/v1',
       connected: true,
     })
+  })
+})
+
+describe('settings page load', () => {
+  it('loads selectable sessions even when a mounted manager handles managed mode', async () => {
+    const endpoints: string[] = []
+    const rpc: Rpc = {
+      call: async (_channel, endpoint) => {
+        endpoints.push(endpoint)
+        if (endpoint === 'tricksterContraption/state') {
+          return {
+            ok: true as const,
+            value: {
+              baseUrl: 'https://example.test/api/v1',
+              username: 'ayla',
+              mode: 'managed',
+              managerAvailable: true,
+              secretConfigured: true,
+              health: { cliReady: true, loggedIn: true, connected: true, lastError: null },
+            },
+          }
+        }
+        if (endpoint === 'tricksterContraption/getStatus') {
+          return {
+            ok: true as const,
+            value: { loggedIn: true, connected: true, baseUrl: 'https://example.test/api/v1' },
+          }
+        }
+        if (endpoint === 'tricksterContraption/listSessions') {
+          return {
+            ok: true as const,
+            value: [{ id: 'session-1', title: 'One', running: true }],
+          }
+        }
+        return { ok: false as const, error: { code: 'unexpected', message: endpoint, details: {} } }
+      },
+    }
+
+    const data = await loadSettingsPage(createTricksterContraptionApi(rpc), new AbortController().signal)
+
+    expect(endpoints).toContain('tricksterContraption/listSessions')
+    expect(data.snapshot.mode).toBe('managed')
+    expect(data.sessions).toEqual([{ sessionId: 'session-1', title: 'One', running: true }])
+  })
+
+  it('keeps the snapshot when status and session listing fail', async () => {
+    const rpc: Rpc = {
+      call: async (_channel, endpoint) => {
+        if (endpoint === 'tricksterContraption/state') {
+          return {
+            ok: true as const,
+            value: {
+              baseUrl: 'https://example.test/api/v1',
+              username: 'ayla',
+              mode: 'standalone',
+              managerAvailable: false,
+              secretConfigured: false,
+              health: { cliReady: false, loggedIn: false, connected: false, lastError: null },
+            },
+          }
+        }
+        return {
+          ok: false as const,
+          error: { code: 'tricksterContraption/BOOTSTRAP', message: endpoint, details: {} },
+        }
+      },
+    }
+
+    const data = await loadSettingsPage(createTricksterContraptionApi(rpc), new AbortController().signal)
+
+    expect(data.status).toBeUndefined()
+    expect(data.sessions).toEqual([])
+    expect(data.snapshot.baseUrl).toBe('https://example.test/api/v1')
   })
 })

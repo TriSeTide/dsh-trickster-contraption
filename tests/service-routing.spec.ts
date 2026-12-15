@@ -267,13 +267,21 @@ class ListController implements StandaloneSink {
 
 class TitleQuery implements SessionQueryPort {
   readonly titles: Record<string, string> = {}
+  readonly records: {
+    readonly header: { readonly id: string; readonly origin?: 'subagent'; readonly cwd?: string }
+    readonly live: boolean
+    readonly persisted: boolean
+  }[] = []
+  readonly requested: string[] = []
+  failList = false
 
   async listSessions(): Promise<readonly {
     readonly header: { readonly id: string; readonly origin?: 'subagent'; readonly cwd?: string }
     readonly live: boolean
     readonly persisted: boolean
   }[]> {
-    return []
+    if (this.failList) throw new Error('query offline')
+    return this.records
   }
 
   async readTitleSnapshots(sessionIds: readonly import('@deepseek-ai/dsh-session').SessionId[]): Promise<readonly {
@@ -281,6 +289,7 @@ class TitleQuery implements SessionQueryPort {
     readonly status: 'fulfilled' | 'rejected'
     readonly value?: { readonly title?: { readonly title: string } }
   }[]> {
+    for (const id of sessionIds) this.requested.push(String(id))
     return sessionIds.map((id) => {
       const key = String(id)
       const title = this.titles[key]
@@ -323,14 +332,43 @@ describe('listSessions (subscription editor)', () => {
 
   it('returns selectable sessions with an optional title', async () => {
     const controller = new ListController()
-    controller.items = [
-      { sessionId: 's1', updatedAt: 1, running: true, blank: false, cwd: '/tmp/work' },
-    ]
     const query = new TitleQuery()
+    query.records.push({
+      header: { id: 's1', cwd: '/tmp/work' }, live: true, persisted: true,
+    })
     query.titles['s1'] = '会话一'
     const service = await mountService(controller, query)
     expect(await service.listSessions()).toEqual([
       { sessionId: 's1', title: '会话一', running: true, blank: false, cwd: '/tmp/work' },
+    ])
+  })
+
+  it('hides subagent sessions and fetches titles only for top-level sessions', async () => {
+    const controller = new ListController()
+    const query = new TitleQuery()
+    query.records.push(
+      { header: { id: 's1' }, live: false, persisted: true },
+      { header: { id: 'sub', origin: 'subagent' }, live: true, persisted: true },
+    )
+    query.titles['s1'] = '会话一'
+    query.titles['sub'] = '子代理'
+    const service = await mountService(controller, query)
+    expect(await service.listSessions()).toEqual([
+      { sessionId: 's1', title: '会话一', running: false, blank: false },
+    ])
+    expect(query.requested).toEqual(['s1'])
+  })
+
+  it('falls back to the session controller when the query is absent or fails', async () => {
+    const controller = new ListController()
+    controller.items = [
+      { sessionId: 's2', updatedAt: 1, running: true, blank: false, cwd: '/tmp/work' },
+    ]
+    const query = new TitleQuery()
+    query.failList = true
+    const service = await mountService(controller, query)
+    expect(await service.listSessions()).toEqual([
+      { sessionId: 's2', running: true, blank: false, cwd: '/tmp/work' },
     ])
   })
 

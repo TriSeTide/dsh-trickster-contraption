@@ -15,6 +15,7 @@ import {
   KIND_NOTICE,
   canSubmitDraft,
   canSubmitSubscription,
+  loadSettingsPage,
   nextMode,
   shouldShowModeSwitch,
   shouldShowSubscriptions,
@@ -92,11 +93,8 @@ export function SettingsPage({ api, t }: SettingsPageProps): ReactNode {
     setLoading(true)
     setError(undefined)
     try {
-      const nextSnapshot = await api.state(controller.signal)
-      const nextStatus = await api.getStatus(controller.signal).catch(() => undefined)
-      const nextSessions = nextSnapshot.managerAvailable
-        ? []
-        : await api.listSessions(controller.signal).catch(() => [])
+      const { snapshot: nextSnapshot, status: nextStatus, sessions: nextSessions } =
+        await loadSettingsPage(api, controller.signal)
       if (!mounted.current) return
       applySnapshot(nextSnapshot)
       setStatus(nextStatus)

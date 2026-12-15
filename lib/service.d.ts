@@ -273,6 +273,8 @@ export declare class TricksterContraption extends TypertRemoteService {
     private childEnv;
     private currentStatus;
     private configView;
+    /** Read optional session titles; failures degrade to untitled rows. */
+    private titleLookup;
     /** List selectable DSH sessions for the subscription editor. */
     listSessions(): Promise<readonly SessionOption[]>;
     /** Read one settings snapshot. */

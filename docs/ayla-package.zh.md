@@ -215,6 +215,7 @@ ayla mcp
 | 密码 | 写入 `ctx.credentials`，不回显、不回传、不进日志 |
 | 连接状态 | CLI 版本 / 登录态 / MCP server 状态 / 最近错误 |
 | 模式开关 | 仅在 Daybreak-Sentinel 可用时显示 |
+| 独立模式订阅 | 仅在 standalone 模式显示：从当前 DSH 会话中选择目标会话与事件类型；managed 模式下由 Daybreak-Sentinel 的事件订阅负责 |
 
 ## 7. 配置目录隔离
 
