@@ -98,7 +98,8 @@ describe('mountAylaMcp', () => {
         args: ['mcp'],
         cwd: 'C:/pkg',
         env: { AYLA_CONFIG_DIR: join('C:/state', 'cli') },
-        startupTimeoutMs: 30_000,
+        // Mirrors the 60 s probe and startup budget in src/mcp.ts.
+        startupTimeoutMs: 60_000,
       },
     })
     expect(result.status.version).toBe('0.1.0')

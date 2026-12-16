@@ -42,10 +42,12 @@ describe('resolveCliBinary order (B4)', () => {
   })
 
   it('uses the platform optional dependency (B7)', async () => {
-    const packageDir = join('C:/models', 'node_modules', '@elysium', 'trickster-contraption-win32-x64')
-    const expected = join(packageDir, 'bin', 'ayla.exe')
+    const packageName = '@trisetide/trickster-contraption-win32-x64'
+    expect(platformPackageName('win32', 'x64')).toBe(packageName)
+    const packageDir = join('C:/models', 'node_modules', ...packageName.split('/'))
+    const expected = join(packageDir, 'bin', 'ayla', 'ayla.exe')
     const io = makeIO({
-      resolvePackage: async name => name === platformPackageName('win32', 'x64') ? packageDir : undefined,
+      resolvePackage: async name => name === packageName ? packageDir : undefined,
       fileExists: async path => path === expected,
     })
     const binary = await resolveCliBinary({ io })
