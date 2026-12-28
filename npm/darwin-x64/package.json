@@ -1,6 +1,6 @@
 {
   "name": "@trisetide/trickster-contraption-darwin-x64",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Ayla CLI binary for macOS Intel",
   "license": "MIT",
   "os": [

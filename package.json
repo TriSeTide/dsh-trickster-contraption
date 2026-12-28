@@ -1,6 +1,6 @@
 {
   "name": "@trisetide/trickster-contraption",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Ayla Cli: a DSH plugin, an MCP server, and an interactive command-line runtime for Ayla.",
   "type": "module",
   "main": "./lib/index.js",
@@ -47,11 +47,11 @@
     "dsh": "^0.4.0-rc.1"
   },
   "optionalDependencies": {
-    "@trisetide/trickster-contraption-win32-x64": "0.1.1",
-    "@trisetide/trickster-contraption-darwin-arm64": "0.1.1",
-    "@trisetide/trickster-contraption-darwin-x64": "0.1.1",
-    "@trisetide/trickster-contraption-linux-x64": "0.1.1",
-    "@trisetide/trickster-contraption-linux-arm64": "0.1.1"
+    "@trisetide/trickster-contraption-win32-x64": "0.1.2",
+    "@trisetide/trickster-contraption-darwin-arm64": "0.1.2",
+    "@trisetide/trickster-contraption-darwin-x64": "0.1.2",
+    "@trisetide/trickster-contraption-linux-x64": "0.1.2",
+    "@trisetide/trickster-contraption-linux-arm64": "0.1.2"
   },
   "peerDependencies": {
     "@deepseek-ai/cordis": "^4.3.0",

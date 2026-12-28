@@ -73,7 +73,11 @@ jobs:
           set -euo pipefail
           for platform in win32-x64 darwin-arm64 darwin-x64 linux-x64 linux-arm64; do
             (cd "npm/$platform" && npm publish --access public --no-git-checks)
+            node scripts/wait-for-npm.mjs "npm/$platform"
           done
 
       - name: Publish main package
         run: npm publish --access public --no-git-checks
+
+      - name: Wait for main package
+        run: node scripts/wait-for-npm.mjs .
