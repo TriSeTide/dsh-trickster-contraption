@@ -15,6 +15,7 @@ jobs:
   publish:
     needs: build
     runs-on: ubuntu-latest
+    environment: npm-publish
     permissions:
       contents: read
       id-token: write
@@ -56,6 +57,13 @@ jobs:
                    npm/linux-x64/bin/ayla/ayla npm/linux-arm64/bin/ayla/ayla
 
       - run: node scripts/check-package.mjs
+      - name: Configure npm token fallback
+        env:
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          if [[ -n "$NPM_TOKEN" ]]; then
+            echo "NODE_AUTH_TOKEN=$NPM_TOKEN" >> "$GITHUB_ENV"
+          fi
 
       - name: Publish platform packages first
         shell: bash
