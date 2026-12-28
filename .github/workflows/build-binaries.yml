@@ -15,9 +15,9 @@ jobs:
         include:
           - runner: windows-latest
             platform: win32-x64
-          - runner: macos-14
+          - runner: macos-latest
             platform: darwin-arm64
-          - runner: macos-13
+          - runner: macos-15-intel
             platform: darwin-x64
           - runner: ubuntu-22.04
             platform: linux-x64
