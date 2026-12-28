@@ -38,6 +38,8 @@ jobs:
       - run: pnpm run bundle
       - run: python -m pip install -e . pytest
       - run: python -m pytest -q
+        env:
+          TZ: Asia/Shanghai
       - run: node scripts/sync-version.mjs --check
 
       - name: Stage platform binaries
